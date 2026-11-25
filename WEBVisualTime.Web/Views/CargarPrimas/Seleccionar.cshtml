@@ -15,5 +15,19 @@
 <label class="form-label mt-3" for="usuario">Código del usuario Oracle que declara esta carga (NUSERCODE)</label><input type="number" min="1" max="2147483647" name="usuario" id="usuario" class="form-control" value="@(Model.Plan?.Usuario ?? 1)" required />
 <p class="text-muted">Se valida contra USERS. Este código declarado no sustituye el inicio de sesión.</p>
 <p id="volumen" class="fw-bold" data-filas="@Model.Documento.Filas.Count"></p>
-<button type="button" class="btn btn-outline-secondary" id="volver-roles">Volver a roles</button> <button class="btn btn-primary">Revisar datos limpios</button>
+<button type="button" class="btn btn-outline-secondary" id="volver-roles">Volver a roles</button> <button type="button" class="btn btn-primary" id="siguiente-eliminar">Continuar a eliminación (opcional)</button>
+</section>
+<section id="paso-eliminar" hidden><h2 class="h4">4. Eliminar primas actuales del producto (opcional)</h2>
+<p>Este paso es <strong>opcional</strong>. Si no lo marca, la carga se realiza como hasta ahora: con una fecha de efecto distinta de la registrada, las versiones anteriores del producto se cierran (DNULLDATE) al publicar y las claves que ya existen se contabilizan como existentes sin actualizarse.</p>
+<p>Producto de esta carga: <strong>@string.Join(", ",Model.Documento.Filas.Select(f=>$"{f.Ramo}/{f.Producto}").Distinct())</strong> · @Model.Documento.Archivo</p>
+<div class="form-check"><input class="form-check-input" type="checkbox" id="eliminar-primas" name="eliminarPrimas" value="true" checked="@(Model.Plan?.EliminarPrimasPrevias==true)" /><label class="form-check-label" for="eliminar-primas"><strong>Eliminar las primas actuales de este producto</strong> en las regionales que seleccione, para poder incluir las nuevas.</label></div>
+<div id="regionales-eliminar" class="mt-2">
+<div class="form-check"><input class="form-check-input" type="checkbox" id="eliminar-todas" name="todasRegionales" value="true" checked="@(Model.Plan?.EliminarTodasLasRegionales==true)" /><label class="form-check-label" for="eliminar-todas"><strong>Todas las regionales</strong></label></div>
+<fieldset id="lista-regionales-eliminar" class="mt-2 border rounded p-2">
+<legend class="form-label fw-normal mb-1">Regionales de las que eliminar</legend>
+@foreach(var r in Model.Catalogos!.Regionales){<div class="form-check"><input class="form-check-input" type="checkbox" name="regionalesEliminar" id="eliminar-regional-@r.Codigo" value="@r.Codigo" checked="@(Model.Plan?.RegionalesAEliminar.Contains(r.Codigo)==true)" /><label class="form-check-label" for="eliminar-regional-@r.Codigo">@r.Codigo — @r.Nombre</label></div>}
+</fieldset>
+</div>
+<p class="text-muted">Se eliminarán <strong>todas las versiones</strong> (vigentes y cerradas) del producto de esta carga en las regionales elegidas, incluidas las combinaciones que no aparecen en el Excel. La selección es independiente de las regionales de carga. La eliminación se ejecuta en la misma transacción de la publicación final: si la carga falla, no se elimina nada. Deje este paso sin marcar para no eliminar ninguna prima.</p>
+<button type="button" class="btn btn-outline-secondary" id="volver-regionales">Volver a regionales</button> <button class="btn btn-primary">Revisar datos limpios</button>
 </section></form><script src="~/js/primas-seleccion.js" asp-append-version="true"></script>

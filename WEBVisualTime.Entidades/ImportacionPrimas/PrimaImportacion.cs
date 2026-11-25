@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace WEBVisualTime.Entidades.ImportacionPrimas;
 
 public sealed record PrimaFila(int Fila, string Descripcion, int Ramo, int Producto, DateTime Efecto,
@@ -9,6 +11,12 @@ public sealed record PrimaPlan(PrimaDocumento Documento, int[] Roles, int[] Regi
 {
     // Optional only for compatibility with plans frozen before renewal support.
     public long? TarifasAnterioresCerradas { get; init; }
+    // Optional step: the load may run without deleting anything, keeping the
+    // usual renewal (close at effective date + insert new keys).
+    public int[] RegionalesAEliminar { get; init; } = [];
+    public bool EliminarTodasLasRegionales { get; init; }
+    [JsonIgnore] public bool EliminarPrimasPrevias => EliminarTodasLasRegionales || RegionalesAEliminar.Length > 0;
+    public long? PrimasEliminadas { get; init; }
     public long Total => (long)Documento.Filas.Count * Roles.Length * Regionales.Length;
     public (PrimaFila Fila, int Rol, int Regional) Item(long indice)
     {

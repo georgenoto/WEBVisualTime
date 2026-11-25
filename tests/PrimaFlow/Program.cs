@@ -30,8 +30,11 @@ var html=await Get("/CargarPrimas");Check(html.Contains("Cargar Primas Por Produ
 Check(!string.IsNullOrEmpty(Token(html)),"Antiforgery generated");
 var denied=await http.PostAsync("/CargarPrimas/Ejecutar",new FormUrlEncodedContent(new Dictionary<string,string>{{"id",FakeStore.Id}}));Check(denied.StatusCode==HttpStatusCode.BadRequest,"Mutation without antiforgery denied");
 html=await Get("/CargarPrimas/Seleccionar/"+FakeStore.Id);Check(html.Contains("Seleccionar roles")&&html.Contains("Seleccionar regionales")&&html.Contains("NUSERCODE"),"Selection steps");
-html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("usuario","7"),("fechaEfecto","2026-01-02"));
+Check(html.Contains("4. Eliminar primas actuales del producto")&&html.Contains("Todas las regionales")&&html.Contains("name=\"regionalesEliminar\""),"Optional purge step rendered after regionales");
+html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("usuario","7"),("fechaEfecto","2026-01-02"),("eliminarPrimas","true"),("regionalesEliminar","1"));
 Check(store.Plan?.Total==120,"Frozen expansion volume");
+Check(store.Plan!.EliminarPrimasPrevias&&store.Plan.RegionalesAEliminar.SequenceEqual([1])&&!store.Plan.EliminarTodasLasRegionales,"Purge offices stored in the frozen plan");
+Check(html.Contains("Se eliminarán primas existentes")&&html.Contains("las regionales 1"),"Review states the purge scope");
 Check(store.Plan?.FechaEfecto==new DateTime(2026,1,2)&&html.Contains("02/01/2026")&&html.Contains("DNULLDATE"),"Effective date and renewal scope are explicit in review");
 Check(html.Contains("clave primaria completa de 16 campos")&&html.Contains("aunque cambien los rangos")&&!html.Contains("mismos rangos"),"Review explains primary-key deduplication and closure across different bands");
 Check(store.Plan!.Item(0).Fila.Efecto==new DateTime(2026,1,2)&&store.Doc.Filas[0].Efecto==new DateTime(2025,1,1),"New effective date overrides Excel without changing original");
@@ -47,6 +50,8 @@ html=await Post("Pausar",Token(html),("id",FakeStore.Id));Check(store.State=="PA
 html=await Post("CambiarConfiguracion",Token(html),("id",FakeStore.Id));Check(store.State=="BORRADOR"&&html.Contains("2026-01-02"),"Paused import can revise date retaining selection");
 html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("usuario","7"),("fechaEfecto",""));Check(store.State=="BORRADOR","Missing effective date cannot produce a reviewed plan");
 html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("usuario","7"),("fechaEfecto","2026-01-02"));
+Check(store.Plan?.EliminarPrimasPrevias==false&&store.Plan!.RegionalesAEliminar.Length==0,"Purge is optional: omitting it keeps the usual renewal");
+Check(html.Contains("No se eliminarán primas existentes"),"Review explains when nothing is deleted");
 store.State="PAUSADO";
 html=await Post("Reanudar",Token(html),("id",FakeStore.Id));Check(store.State=="EN_COLA","Resume");
 var response=await http.GetAsync("/CargarPrimas/Estado/"+FakeStore.Id);Check(response.StatusCode==HttpStatusCode.OK&&(await response.Content.ReadAsStringAsync()).Contains("EN_COLA"),"Polling JSON");
@@ -54,6 +59,11 @@ response=await http.GetAsync("/CargarPrimas/DescargarInforme/"+FakeStore.Id);Che
 store.Plan=store.Plan! with{TarifasAnterioresCerradas=60};store.State="COMPLETADO";
 html=await Get("/CargarPrimas/Progreso/"+FakeStore.Id);Check(html.Contains("Tarifas anteriores cerradas")&&html.Contains("02/01/2026"),"Completion displays closed versions and effective date");
 response=await http.GetAsync("/CargarPrimas/DescargarInforme/"+FakeStore.Id);var report=await response.Content.ReadAsStringAsync();Check(report.Contains("TarifasAnterioresCerradas")&&report.Contains("2026-01-02"),"Audit report includes renewal result");
+html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("usuario","7"),("fechaEfecto","2026-01-02"),("eliminarPrimas","true"),("todasRegionales","true"));
+Check(store.Plan?.EliminarTodasLasRegionales==true&&store.Plan!.EliminarPrimasPrevias&&store.Plan.RegionalesAEliminar.Length==0,"All-regionales purge stored without an explicit list");
+Check(html.Contains("todas las regionales"),"Review states the all-regionales purge");
+response=await http.GetAsync("/CargarPrimas/DescargarInforme/"+FakeStore.Id);report=await response.Content.ReadAsStringAsync();
+Check(report.Contains("Eliminacion")&&report.Contains("TODAS")&&report.Contains("Activa"),"Audit report includes purge configuration");
 builder.Configuration["CargaPrimas:Habilitado"]="false";
 html=await Get("/CargarPrimas");Check(html.Contains("pendiente de habilitación")&&!html.Contains("enctype=\"multipart/form-data\""),"Disabled module does not permit upload");
 Console.WriteLine($"PrimaFlow: {checks} comprobaciones HTTP correctas.");await app.StopAsync();

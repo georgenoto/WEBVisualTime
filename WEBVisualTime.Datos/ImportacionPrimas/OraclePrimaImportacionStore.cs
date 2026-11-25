@@ -69,6 +69,7 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ILogger<OracleP
         await VerificarEsquema(c,plan,ct);
         var catalogs = await CatalogosAsync(ct);
         if (plan.Roles.Any(x => !catalogs.Roles.Any(r => r.Codigo == x)) || plan.Regionales.Any(x => !catalogs.Regionales.Any(r => r.Codigo == x))) throw new ArgumentException("La selección contiene códigos que no existen en los catálogos.");
+        if (plan.RegionalesAEliminar.Any(x => !catalogs.Regionales.Any(r => r.Codigo == x))) throw new ArgumentException("La selección de regionales a eliminar contiene códigos que no existen en los catálogos.");
         if (await Count(c, "SELECT COUNT(*) FROM INSUDB.USERS WHERE NUSERCODE=:u", ct, ("u", plan.Usuario)) != 1) throw new ArgumentException("El usuario Oracle declarado no existe en USERS.");
         var json = JsonSerializer.Serialize(plan);
         var updated = await Execute(c, $"UPDATE {Jobs} SET PLAN=:plan,PLAN_HASH=:hash,TOTAL=:total,ESTADO='REVISADO',ERROR=NULL WHERE ID=:id AND ESTADO IN ('BORRADOR','REVISADO')", ct,
@@ -221,13 +222,27 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ILogger<OracleP
                 throw new ArgumentException("Las fechas preparadas no coinciden con la revisión. Cambie fecha/selección para volver a preparar los segmentos.");
             closed=await Execute(c,PrimaPublicacionSql.Close(Stage),ct,("id",id),("fecha",fecha.Date));
         }
+        // Optional purge, same transaction as the insert: if publication fails,
+        // nothing is deleted. All versions of the loaded product per selected office.
+        var deleted=0L;
+        if(plan.EliminarPrimasPrevias)
+        {
+            var offices=plan.EliminarTodasLasRegionales?Array.Empty<int>():plan.RegionalesAEliminar;
+            foreach(var (ramo,producto) in plan.Documento.Filas.Select(f=>(f.Ramo,f.Producto)).Distinct())
+            {
+                var args=new (string,object?)[2+offices.Length];
+                args[0]=("b",ramo);args[1]=("p",producto);
+                for(var i=0;i<offices.Length;i++)args[2+i]=($"r{i}",offices[i]);
+                deleted+=await Execute(c,PrimaPublicacionSql.DeleteProduct(offices.Length),ct,args);
+            }
+        }
         var existing=await Count(c,PrimaPublicacionSql.Existing(Stage),ct,("id",id));
         await Execute(c,PrimaPublicacionSql.MarkExisting(Stage),ct,("id",id));
         var inserted=await Execute(c,PrimaPublicacionSql.Insert(Stage),ct,("id",id));
         var total=await Count(c,$"SELECT TOTAL FROM {Jobs} WHERE ID=:id",ct,("id",id));
         if(inserted+existing!=total) throw new ArgumentException("La conciliación no coincide con el total esperado; publicación revertida.");
         await Execute(c,$"UPDATE {Stage} SET RESULTADO='INSERTADO' WHERE IMPORT_ID=:id AND RESULTADO='PREPARADO'",ct,("id",id));
-        var result=plan with{TarifasAnterioresCerradas=closed};
+        var result=plan with{TarifasAnterioresCerradas=closed,PrimasEliminadas=plan.EliminarPrimasPrevias?(long?)deleted:null};
         await Execute(c,$"UPDATE {Jobs} SET ESTADO='COMPLETADO',INSERTADOS=:n,EXISTENTES=:e,PLAN=:plan,ERROR=NULL WHERE ID=:id",ct,("id",id),("n",inserted),("e",existing),("plan",JsonSerializer.Serialize(result)));
     }
 }

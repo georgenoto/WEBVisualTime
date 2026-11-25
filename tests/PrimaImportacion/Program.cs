@@ -51,6 +51,14 @@ var roundtrip=System.Text.Json.JsonSerializer.Deserialize<PrimaPlan>(System.Text
 Check(roundtrip?.FechaEfecto==renewal.FechaEfecto&&roundtrip.Item(0).Fila.Efecto==renewal.FechaEfecto,"Effective date survives durable JSON plan serialization");
 var legacy=System.Text.Json.JsonSerializer.Deserialize<PrimaPlan>("{\"Documento\":"+System.Text.Json.JsonSerializer.Serialize(doc)+",\"Roles\":[2],\"Regionales\":[1],\"Usuario\":7}");
 Check(legacy is not null&&legacy.FechaEfecto==null&&legacy.Item(0).Fila.Efecto==f.Efecto,"Previously frozen plans do not silently enable renewal");
+Check(legacy is not null&&!legacy.EliminarPrimasPrevias&&legacy.RegionalesAEliminar.Length==0,"Previously frozen plans do not silently enable purge");
+Check(!renewal.EliminarPrimasPrevias&&renewal.RegionalesAEliminar.Length==0,"Purge is opt-in and defaults to off");
+var oficina=renewal with{RegionalesAEliminar=[1,3]};
+var oficinaRound=System.Text.Json.JsonSerializer.Deserialize<PrimaPlan>(System.Text.Json.JsonSerializer.Serialize(oficina));
+Check(oficinaRound?.EliminarPrimasPrevias==true&&oficinaRound.RegionalesAEliminar.SequenceEqual([1,3])&&!oficinaRound.EliminarTodasLasRegionales,"Selected purge offices survive durable JSON plan serialization");
+var todasRound=System.Text.Json.JsonSerializer.Deserialize<PrimaPlan>(System.Text.Json.JsonSerializer.Serialize(renewal with{EliminarTodasLasRegionales=true}));
+Check(todasRound?.EliminarPrimasPrevias==true&&todasRound.EliminarTodasLasRegionales&&todasRound.RegionalesAEliminar.Length==0,"All-regionales purge survives durable JSON plan serialization");
+Reject(()=>PrimaExcelReader.ValidarPlan(plan with{RegionalesAEliminar=[1,1]}),"Duplicate purge offices");
 Reject(()=>PrimaExcelReader.ValidarPlan(plan with{Roles=[]}),"Empty roles");
 Reject(()=>PrimaExcelReader.ValidarPlan(plan with{Regionales=[]}),"Empty offices");
 Reject(()=>PrimaExcelReader.ValidarPlan(plan with{Roles=[2,2]}),"Duplicate catalog codes");

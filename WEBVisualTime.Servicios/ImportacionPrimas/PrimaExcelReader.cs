@@ -125,6 +125,7 @@ public sealed class PrimaExcelReader
             throw new ArgumentException("La fecha de efecto debe ser una fecha sin hora entre 1900 y 2200.");
         if (plan.Roles.Length == 0 || plan.Regionales.Length == 0 || plan.Usuario <= 0) throw new ArgumentException("Seleccione al menos un rol, una regional y un usuario Oracle válido.");
         if (plan.Roles.Distinct().Count() != plan.Roles.Length || plan.Regionales.Distinct().Count() != plan.Regionales.Length) throw new ArgumentException("Selección duplicada.");
+        if (plan.RegionalesAEliminar.Distinct().Count() != plan.RegionalesAEliminar.Length) throw new ArgumentException("Selección de regionales a eliminar duplicada.");
         if (plan.Total > 5_000_000) throw new ArgumentException("La expansión supera 5.000.000 de registros. Divida el archivo.");
         // Original role/office are intentionally excluded: the selection replaces both.
         var duplicates = plan.Documento.Filas.GroupBy(f => new { f.Ramo, f.Producto, Efecto = plan.FechaEfecto ?? f.Efecto, f.Modulo, f.Cobertura, f.Ambito, f.Atencion, f.Capital, f.Moneda, f.EdadDesde, f.EdadHasta, f.AnioDesde, f.AnioHasta }).FirstOrDefault(g => g.Count() > 1);

@@ -16,4 +16,9 @@ public static class PrimaPublicacionSql
         var selected=string.Join(',',Columns.Split(',').Select(k=>k=="DCOMPDATE"?"SYSDATE":"s."+k));
         return $"INSERT INTO INSUDB.TAR_HEALT_PREM({Columns}) SELECT {selected} FROM {stage} s WHERE s.IMPORT_ID=:id AND NOT EXISTS(SELECT 1 FROM INSUDB.TAR_HEALT_PREM t WHERE {Match})";
     }
+    // Optional purge of a product: every version (open or closed) of the loaded
+    // branch/product, restricted to the chosen offices. No office filter means
+    // all regionales. Runs inside the publication transaction.
+    public static string DeleteProduct(int regionales) =>
+        $"DELETE FROM INSUDB.TAR_HEALT_PREM WHERE NBRANCH=:b AND NPRODUCT=:p{(regionales > 0 ? $" AND NOFFICE IN ({string.Join(',', Enumerable.Range(0, regionales).Select(i => ":r" + i))})" : "")}";
 }

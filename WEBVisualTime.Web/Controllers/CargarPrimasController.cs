@@ -51,14 +51,25 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
         catch(Exception ex) when(ex is not OperationCanceledException) { Error(ex); return RedirectToAction(nameof(Index)); }
     }
     [HttpPost,ValidateAntiForgeryToken]
-    public async Task<IActionResult> Preparar(string id,int[] roles,int[] regionales,int usuario,string? fechaEfecto,CancellationToken ct)
+    public async Task<IActionResult> Preparar(string id,int[] roles,int[] regionales,int usuario,string? fechaEfecto,bool eliminarPrimas,bool todasRegionales,int[]? regionalesEliminar,CancellationToken ct)
     {
         try
         {
             EnsureEnabled();
             if (!DateTime.TryParseExact(fechaEfecto,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var efecto))
                 throw new ArgumentException("Seleccione la fecha de efecto de las nuevas tarifas.");
-            var plan=new PrimaPlan(await store.DocumentoAsync(id,ct),roles.Distinct().Order().ToArray(),regionales.Distinct().Order().ToArray(),usuario,efecto);
+            // Optional purge: without the checkbox the plan keeps the usual renewal only.
+            var eliminarTodas=false;var aEliminar=Array.Empty<int>();
+            if(eliminarPrimas)
+            {
+                eliminarTodas=todasRegionales;
+                if(!eliminarTodas)
+                {
+                    aEliminar=(regionalesEliminar??Array.Empty<int>()).Distinct().Order().ToArray();
+                    if(aEliminar.Length==0) throw new ArgumentException("Seleccione las regionales de las que eliminar las primas actuales o marque «Todas las regionales». Para no eliminar nada, desmarque la eliminación.");
+                }
+            }
+            var plan=new PrimaPlan(await store.DocumentoAsync(id,ct),roles.Distinct().Order().ToArray(),regionales.Distinct().Order().ToArray(),usuario,efecto){RegionalesAEliminar=aEliminar,EliminarTodasLasRegionales=eliminarTodas};
             PrimaExcelReader.ValidarPlan(plan); await store.ConfigurarAsync(id,plan,ct);
             return RedirectToAction(nameof(Revisar),new{id});
         }
@@ -114,6 +125,6 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     public async Task<IActionResult> DescargarInforme(string id,CancellationToken ct)
     {
         EnsureEnabled();var status=await store.EstadoAsync(id,ct);var plan=await store.PlanAsync(id,ct);
-        return File(JsonSerializer.SerializeToUtf8Bytes(new{Estado=status,TarifasAnterioresCerradas=plan?.TarifasAnterioresCerradas,Revision=plan is null?null:new{Roles=plan.Roles,Regionales=plan.Regionales,UsuarioDeclarado=plan.Usuario,FechaEfecto=plan.FechaEfecto,CierreAnteriores=plan.FechaEfecto.HasValue,Huella=plan.Documento.Huella,Filas=plan.Documento.Filas.Count}},new JsonSerializerOptions{WriteIndented=true}),"application/json",$"primas-{id}.json");
+        return File(JsonSerializer.SerializeToUtf8Bytes(new{Estado=status,TarifasAnterioresCerradas=plan?.TarifasAnterioresCerradas,Revision=plan is null?null:new{Roles=plan.Roles,Regionales=plan.Regionales,UsuarioDeclarado=plan.Usuario,FechaEfecto=plan.FechaEfecto,CierreAnteriores=plan.FechaEfecto.HasValue,Huella=plan.Documento.Huella,Filas=plan.Documento.Filas.Count},Eliminacion=plan is null?null:new{Activa=plan.EliminarPrimasPrevias,Regionales=plan.EliminarTodasLasRegionales?(object)"TODAS":plan.RegionalesAEliminar,PrimasEliminadas=plan.PrimasEliminadas}},new JsonSerializerOptions{WriteIndented=true}),"application/json",$"primas-{id}.json");
     }
 }

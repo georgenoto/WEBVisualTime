@@ -64,6 +64,20 @@ try
     Check(Count($"SELECT COUNT(*) FROM {Target} WHERE DNULLDATE IS NULL")==2,"Future version is unchanged and distinct-key insertion is permitted");
     Reset();Add(Target,("DEFFECDATE","'2024-01-01'"));Add(Stage,("NAGE_END","99"));Run("BEGIN");Run(PrimaPublicacionSql.Close(Stage));Run(PrimaPublicacionSql.Insert(Stage));Run("ROLLBACK");
     Check(Count($"SELECT COUNT(*) FROM {Target}")==1&&Count($"SELECT COUNT(*) FROM {Target} WHERE DNULLDATE IS NULL")==1,"Rollback restores old validity and removes new insertion together");
+    // Optional purge step: every version of the loaded product in the chosen offices.
+    string Delete(int regionales)=>PrimaPublicacionSql.DeleteProduct(regionales).Replace(":b","1").Replace(":p","1").Replace(":r0","1").Replace(":r1","2");
+    Reset();Add(Target,("NOFFICE","1"));Add(Target,("NOFFICE","2"));Add(Target,("NPRODUCT","2"));
+    Check(Count($"SELECT COUNT(*) FROM {Target}")==3,"Fixture holds product/office variants");
+    Run(Delete(1));
+    Check(Count($"SELECT COUNT(*) FROM {Target}")==2&&Count($"SELECT COUNT(*) FROM {Target} WHERE NPRODUCT=1 AND NOFFICE=1")==0,"Purge removes only the chosen office of the loaded product");
+    Run(Delete(0));
+    Check(Count($"SELECT COUNT(*) FROM {Target}")==1&&Count($"SELECT COUNT(*) FROM {Target} WHERE NPRODUCT=2")==1,"Purge without office filter clears every office of the loaded product and keeps other products");
+    Reset();Add(Target);Add(Stage);
+    Check(Count(PrimaPublicacionSql.Existing(Stage))==1,"Target key present before purge");
+    Run(Delete(0));
+    Check(Count(PrimaPublicacionSql.Existing(Stage))==0,"Purge frees the primary key for the new load");
+    Run(PrimaPublicacionSql.Insert(Stage));
+    Check(Count($"SELECT COUNT(*) FROM {Target}")==1&&Count($"SELECT COUNT(*) FROM {Target} WHERE DNULLDATE IS NULL")==1,"After purge the new version inserts without a closed predecessor");
     Console.WriteLine($"PrimaPublicacion: {checks} comprobaciones SQL correctas (base aislada, sin Oracle).");
 }
 finally{Native.Close(db);}
