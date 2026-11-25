@@ -1,0 +1,160 @@
+@using System.Globalization
+@using WEBVisualTime.Web.Models
+@model ConsultaPrimasViewModel
+@{
+    string Numero(decimal valor) => valor.ToString("#,##0.########", CultureInfo.InvariantCulture);
+    string Importe(decimal? valor) => valor is decimal v ? v.ToString("#,##0.########", CultureInfo.InvariantCulture) : "";
+    string Etiqueta(int codigo, string descripcion) =>
+        string.IsNullOrWhiteSpace(descripcion) ? codigo.ToString(CultureInfo.InvariantCulture) : $"{codigo} — {descripcion}";
+    var urlPagina = Model.UrlPagina ?? (_ => "#");
+    var urlTamanoPagina = Model.UrlTamanoPagina ?? (_ => "#");
+}
+<section class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h2 class="h5 mb-0">Primas @(Model.Tipo == "RENOVADA" ? "renovadas" : "nuevas")
+            <span class="badge bg-primary">@Model.TotalFilas.ToString("N0", CultureInfo.InvariantCulture)</span>
+        </h2>
+    </div>
+    <div class="card-body p-0">
+        @if (Model.Filas.Count == 0)
+        {
+            <p class="p-3 mb-0 text-muted">Sin filas con los filtros actuales.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-striped table-hover mb-0">
+                    <thead class="table-dark">
+                        <tr>
+                            <th class="text-start align-top">DEFFECDATE</th>
+                            <th class="text-start align-top">Módulo</th>
+                            <th class="text-start align-top">Cobertura</th>
+                            <th class="text-start align-top">Rol</th>
+                            <th class="text-start align-top">Ámbito</th>
+                            <th class="text-start align-top">Sistema</th>
+                            <th class="text-start align-top">Regional</th>
+                            <th class="text-start align-top">Capital ini.</th>
+                            <th class="text-start align-top">Capital fin</th>
+                            <th class="text-start align-top">Edad ini.</th>
+                            <th class="text-start align-top">Edad fin</th>
+                            <th class="text-start align-top">Moneda</th>
+                            <th class="text-start align-top">Prima F</th>
+                            <th class="text-start align-top">Prima M</th>
+                            <th class="text-start align-top">Año ini.</th>
+                            <th class="text-start align-top">Año fin</th>
+                            <th class="text-start align-top">Estado</th>
+                            <th class="text-start align-top">DNULLDATE</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var f in Model.Filas)
+                        {
+                            <tr class="@(f.Vigente ? "" : "table-secondary")">
+                                <td>@f.Efecto.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)</td>
+                                <td>@Etiqueta(f.Modulo, f.ModuloDescripcion)</td>
+                                <td>@Etiqueta(f.Cobertura, f.CoberturaDescripcion)</td>
+                                <td>@Etiqueta(f.Rol, f.RolDescripcion)</td>
+                                <td>@Etiqueta(f.Ambito, f.AmbitoDescripcion)</td>
+                                <td>@Etiqueta(f.Atencion, f.AtencionDescripcion)</td>
+                                <td>@Etiqueta(f.Regional, f.RegionalDescripcion)</td>
+                                <td>@Numero(f.CapitalInicio)</td>
+                                <td>@Numero(f.CapitalFinal)</td>
+                                <td>@f.EdadInicio.ToString(CultureInfo.InvariantCulture)</td>
+                                <td>@f.EdadFinal.ToString(CultureInfo.InvariantCulture)</td>
+                                <td>@f.Moneda.ToString(CultureInfo.InvariantCulture)</td>
+                                <td>@Importe(f.PrimaFemenina)</td>
+                                <td>@Importe(f.PrimaMasculina)</td>
+                                <td>@f.AnioInicio.ToString(CultureInfo.InvariantCulture)</td>
+                                <td>@f.AnioFinal.ToString(CultureInfo.InvariantCulture)</td>
+                                <td>
+                                    @if (f.Vigente)
+                                    {
+                                        <span class="badge bg-success">VIGENTE</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary">ANULADO</span>
+                                    }
+                                </td>
+                                <td>@(f.Anulacion?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? "")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        @if (Model.TotalFilas > 0)
+        {
+            <nav class="px-3 py-2 d-flex flex-wrap justify-content-between align-items-center gap-2" aria-label="Páginas de primas">
+                @if (Model.TotalPaginas == 1)
+                {
+                    <span class="text-muted small">@Model.TotalFilas.ToString("N0", CultureInfo.InvariantCulture) filas · única página</span>
+                }
+                else
+                {
+                    var desde = (Model.Pagina - 1) * Model.TamanoPagina + 1;
+                    var hasta = desde + Model.Filas.Count - 1;
+                    <span class="text-muted small">
+                        Mostrando @desde.ToString("N0", CultureInfo.InvariantCulture)–@hasta.ToString("N0", CultureInfo.InvariantCulture)
+                        de @Model.TotalFilas.ToString("N0", CultureInfo.InvariantCulture) filas ·
+                        página @Model.Pagina de @Model.TotalPaginas
+                    </span>
+                }
+
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-1">
+                        <label for="pageSize" class="form-label mb-0 small">Filas por página</label>
+                        <select id="pageSize" class="form-select form-select-sm w-auto"
+                                onchange="if (this.value) window.location.href = this.value;">
+                            <option value="@urlTamanoPagina(20)" selected="@(Model.PageSize == 20 ? "selected" : null)">20</option>
+                            <option value="@urlTamanoPagina(50)" selected="@(Model.PageSize == 50 ? "selected" : null)">50</option>
+                            <option value="@urlTamanoPagina(100)" selected="@(Model.PageSize == 100 ? "selected" : null)">100</option>
+                            <option value="@urlTamanoPagina(0)" selected="@(Model.PageSize == 0 ? "selected" : null)">Todos</option>
+                        </select>
+                    </div>
+
+                    <ul class="pagination pagination-sm mb-0">
+                        @if (Model.Pagina > 1)
+                        {
+                            <li class="page-item"><a class="page-link" href="@urlPagina(1)">Primera</a></li>
+                            <li class="page-item"><a class="page-link" href="@urlPagina(Model.Pagina - 1)">Anterior</a></li>
+                        }
+                        else
+                        {
+                            <li class="page-item disabled"><span class="page-link">Primera</span></li>
+                            <li class="page-item disabled"><span class="page-link">Anterior</span></li>
+                        }
+
+                        @{
+                            var primero = Math.Max(1, Model.Pagina - 2);
+                            var ultimo = Math.Min(Model.TotalPaginas, Model.Pagina + 2);
+                        }
+                        @for (var n = primero; n <= ultimo; n++)
+                        {
+                            if (n == Model.Pagina)
+                            {
+                                <li class="page-item active"><span class="page-link" aria-current="page">@n</span></li>
+                            }
+                            else
+                            {
+                                <li class="page-item"><a class="page-link" href="@urlPagina(n)">@n</a></li>
+                            }
+                        }
+
+                        @if (Model.Pagina < Model.TotalPaginas)
+                        {
+                            <li class="page-item"><a class="page-link" href="@urlPagina(Model.Pagina + 1)">Siguiente</a></li>
+                            <li class="page-item"><a class="page-link" href="@urlPagina(Model.TotalPaginas)">Última</a></li>
+                        }
+                        else
+                        {
+                            <li class="page-item disabled"><span class="page-link">Siguiente</span></li>
+                            <li class="page-item disabled"><span class="page-link">Última</span></li>
+                        }
+                    </ul>
+                </div>
+            </nav>
+        }
+    </div>
+</section>

@@ -1,0 +1,172 @@
+@using System.Globalization
+@using Microsoft.AspNetCore.Routing
+@using WEBVisualTime.Web.Models
+@model ConsultaPrimasViewModel
+@{
+    ViewData["Title"] = "Ver Primas Por Producto";
+    var catalogos = Model.Catalogos;
+    string? NombreRamo() => catalogos?.Ramas.FirstOrDefault(x => x.Codigo == Model.Ramo)?.Nombre;
+    string? NombreProducto() => catalogos?.Productos.FirstOrDefault(x => x.Codigo == Model.Producto)?.Nombre;
+
+    Model.UrlPagina = pagina => Url.Action("Index", "ConsultarPrimas", Ruta(pagina))!;
+    Model.UrlTamanoPagina = tamano => Url.Action("Index", "ConsultarPrimas", Ruta(1, tamano))!;
+}
+@functions {
+    RouteValueDictionary Ruta(int? pagina = null, int? tamanoPagina = null)
+    {
+        return new RouteValueDictionary
+        {
+            ["ramo"] = Model.Ramo,
+            ["producto"] = Model.Producto,
+            ["nrole"] = Model.NRole,
+            ["nmodulec"] = Model.NModulec,
+            ["ncover"] = Model.NCover,
+            ["ngeographarea"] = Model.NGeographarea,
+            ["nattensystem"] = Model.NAttensystem,
+            ["nageinit"] = Model.NAgeInit,
+            ["nageend"] = Model.NAgeEnd,
+            ["tipo"] = Model.Tipo,
+            ["pageSize"] = tamanoPagina ?? Model.PageSize,
+            ["pagina"] = pagina ?? Model.Pagina
+        };
+    }
+}
+
+<h1>Ver Primas Por Producto</h1>
+
+@if (Model.Error is string error)
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+
+<form method="get" class="mb-4" role="search">
+    <input type="hidden" name="tipo" value="@Model.Tipo" />
+    <input type="hidden" name="pageSize" value="@Model.PageSize" />
+    <div class="row g-3">
+        <div class="col-md-2">
+            <label for="ramo" class="form-label">RAMO</label>
+            <select id="ramo" name="ramo" class="form-select"
+                    onchange="this.form.elements.producto.value=''; this.form.elements.nmodulec.value=''; this.form.elements.ncover.value=''; this.form.submit()">
+                <option value="" selected="@(Model.Ramo is null ? "selected" : null)">-- Seleccione --</option>
+                @foreach (var op in catalogos?.Ramas ?? [])
+                {
+                    <option value="@op.Codigo" selected="@(op.Codigo == Model.Ramo ? "selected" : null)">@op.Codigo — @op.Nombre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label for="producto" class="form-label">PRODUCTO</label>
+            <select id="producto" name="producto" class="form-select"
+                    onchange="this.form.elements.nmodulec.value=''; this.form.elements.ncover.value=''; this.form.submit()">
+                <option value="" selected="@(Model.Producto is null ? "selected" : null)">-- Seleccione --</option>
+                @foreach (var op in catalogos?.Productos ?? [])
+                {
+                    <option value="@op.Codigo" selected="@(op.Codigo == Model.Producto ? "selected" : null)">@op.Codigo — @op.Nombre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label for="nmodulec" class="form-label">MODULOS</label>
+            <select id="nmodulec" name="nmodulec" class="form-select">
+                <option value="" selected="@(Model.NModulec is null ? "selected" : null)">Todos</option>
+                @foreach (var op in catalogos?.Modulos ?? [])
+                {
+                    <option value="@op.Codigo" selected="@(op.Codigo == Model.NModulec ? "selected" : null)">@op.Codigo — @op.Nombre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label for="nrole" class="form-label">ROL</label>
+            <select id="nrole" name="nrole" class="form-select">
+                <option value="" selected="@(Model.NRole is null ? "selected" : null)">Todos</option>
+                @foreach (var op in catalogos?.Roles ?? [])
+                {
+                    <option value="@op.Codigo" selected="@(op.Codigo == Model.NRole ? "selected" : null)">@op.Codigo — @op.Nombre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label for="ncover" class="form-label">COBERTURAS</label>
+            <select id="ncover" name="ncover" class="form-select">
+                <option value="" selected="@(Model.NCover is null ? "selected" : null)">Todas</option>
+                @foreach (var op in catalogos?.Coberturas ?? [])
+                {
+                    <option value="@op.Codigo" selected="@(op.Codigo == Model.NCover ? "selected" : null)">@op.Codigo — @op.Nombre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label for="ngeographarea" class="form-label">AMBITO GEOGRAFICO</label>
+            <select id="ngeographarea" name="ngeographarea" class="form-select">
+                <option value="" selected="@(Model.NGeographarea is null ? "selected" : null)">Todos</option>
+                @foreach (var op in catalogos?.Ambitos ?? [])
+                {
+                    <option value="@op.Codigo" selected="@(op.Codigo == Model.NGeographarea ? "selected" : null)">@op.Codigo — @op.Nombre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label for="nattensystem" class="form-label">SISTEMA DE ATENCION</label>
+            <select id="nattensystem" name="nattensystem" class="form-select">
+                <option value="" selected="@(Model.NAttensystem is null ? "selected" : null)">Todos</option>
+                @foreach (var op in catalogos?.Sistemas ?? [])
+                {
+                    <option value="@op.Codigo" selected="@(op.Codigo == Model.NAttensystem ? "selected" : null)">@op.Codigo — @op.Nombre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label for="nageinit" class="form-label">Edad inicial</label>
+            <input id="nageinit" name="nageinit" type="number" min="0" class="form-control" value="@Model.NAgeInit" />
+        </div>
+        <div class="col-md-2">
+            <label for="nageend" class="form-label">Edad final</label>
+            <input id="nageend" name="nageend" type="number" min="0" class="form-control" value="@Model.NAgeEnd" />
+        </div>
+        <div class="col-md-2 d-flex align-items-end gap-2">
+            <button type="submit" class="btn btn-primary">Aplicar filtros</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">Limpiar</a>
+        </div>
+    </div>
+</form>
+
+@if (Model.Consultado)
+{
+    <div class="alert alert-light border">
+        <strong>@Model.Ramo — @NombreRamo() / @Model.Producto — @NombreProducto()</strong><br />
+        @Model.TotalFilas.ToString("N0", CultureInfo.InvariantCulture) @(Model.Tipo == "RENOVADA" ? "renovadas" : "nuevas").
+        @(Model.PageSize == 0 ? "Mostrando todas las filas en una sola página. " : "")
+        Estado: <span class="badge bg-success">VIGENTE</span> cuando DNULLDATE está vacío;
+        <span class="badge bg-secondary">ANULADO</span> cuando tiene fecha.
+    </div>
+
+    <form method="get" class="mb-3" role="radiogroup" aria-label="Tipo de prima">
+        <input type="hidden" name="ramo" value="@Model.Ramo" />
+        <input type="hidden" name="producto" value="@Model.Producto" />
+        <input type="hidden" name="nrole" value="@Model.NRole" />
+        <input type="hidden" name="nmodulec" value="@Model.NModulec" />
+        <input type="hidden" name="ncover" value="@Model.NCover" />
+        <input type="hidden" name="ngeographarea" value="@Model.NGeographarea" />
+        <input type="hidden" name="nattensystem" value="@Model.NAttensystem" />
+        <input type="hidden" name="nageinit" value="@Model.NAgeInit" />
+        <input type="hidden" name="nageend" value="@Model.NAgeEnd" />
+        <input type="hidden" name="pageSize" value="@Model.PageSize" />
+        <input type="hidden" name="pagina" value="1" />
+        <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" name="tipo" id="tipoNueva" value="NUEVA"
+                   checked="@(Model.Tipo == "NUEVA")" onchange="this.form.submit()" />
+            <label class="form-check-label" for="tipoNueva">NUEVAS</label>
+        </div>
+        <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" name="tipo" id="tipoRenovada" value="RENOVADA"
+                   checked="@(Model.Tipo == "RENOVADA")" onchange="this.form.submit()" />
+            <label class="form-check-label" for="tipoRenovada">RENOVADAS</label>
+        </div>
+    </form>
+
+    @await Html.PartialAsync("_TablaPrimas", Model)
+}
+else if (Model.Error is null)
+{
+    <div class="alert alert-info">Seleccione un ramo y un producto para consultar sus primas.</div>
+}
