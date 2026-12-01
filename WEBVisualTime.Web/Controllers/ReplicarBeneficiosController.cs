@@ -1,7 +1,9 @@
+using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using WEBVisualTime.Entidades.ReplicaBeneficios;
 using WEBVisualTime.Web.Models;
+using WEBVisualTime.Web.Infrastructure;
 namespace WEBVisualTime.Web.Controllers;
 
 public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, IConfiguration config, ILogger<ReplicarBeneficiosController> logger) : Controller
@@ -31,11 +33,13 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
         return View(m);
     }
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Preparar(int producto, int moduloBase, int[] destinos, int usuario, string? id, string? revision, CancellationToken ct)
+    public async Task<IActionResult> Preparar(int producto, int moduloBase, int[] destinos, string? id, string? revision, CancellationToken ct)
     {
         try
         {
             Ensure(); if (!ModelState.IsValid) throw new ArgumentException("Revise los códigos seleccionados.");
+            if (VisualTimeAccess.OracleUserCode(User) is not int usuario)
+                throw new ArgumentException("Falta el código Oracle (USERCODE) de la cuenta de FrontOffice.");
             var plan = new BeneficioPlan(5, producto, moduloBase, destinos, usuario);
             if (id is null) id = await store.CrearAsync(plan, ct);
             else await store.EditarAsync(id, revision ?? "", plan, ct);
@@ -56,6 +60,8 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
             Ensure();
             if (accion is "ejecutar" or "restaurar" && !confirmar) throw new ArgumentException("Confirme el alcance antes de continuar.");
             await store.AccionAsync(id, accion, revision, ct);
+            logger.LogInformation("Acción {Action} sobre la réplica {Id} solicitada por la cuenta {UserId}.",
+                accion, id, User.FindFirstValue(ClaimTypes.NameIdentifier));
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { Error(ex); }
         return RedirectToAction(nameof(Operacion), new { id });

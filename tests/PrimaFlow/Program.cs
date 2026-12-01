@@ -1,20 +1,33 @@
 using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using WEBVisualTime.Entidades.ImportacionPrimas;
+using WEBVisualTime.Servicios.Autenticacion;
 using WEBVisualTime.Servicios.ImportacionPrimas;
 using WEBVisualTime.Web.Controllers;
+using WEBVisualTime.Web.Infrastructure;
 
 var builder=WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
 builder.Configuration["CargaPrimas:Habilitado"]="true";
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var store=new FakeStore();builder.Services.AddSingleton<IPrimaImportacionStore>(store);builder.Services.AddSingleton<PrimaExcelReader>();
 builder.Services.AddControllersWithViews().AddApplicationPart(typeof(CargarPrimasController).Assembly).ConfigureApplicationPartManager(m=>m.FeatureProviders.Add(new OnlyPrimas()));
-await using var app=builder.Build();app.UseRouting();app.MapControllerRoute("default","{controller=CargarPrimas}/{action=Index}/{id?}");await app.StartAsync();
+await using var app=builder.Build();
+app.UseRouting();
+app.Use((context, next) =>
+{
+    context.User = VisualTimeAccess.CreatePrincipal(new FrontOfficeAccount(123, "Cuenta de QA", 7));
+    return next(context);
+});
+app.UseAuthorization();
+app.MapControllerRoute("default","{controller=CargarPrimas}/{action=Index}/{id?}");await app.StartAsync();
 var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
 using var http=new HttpClient(new HttpClientHandler{CookieContainer=new CookieContainer(),AllowAutoRedirect=true}){BaseAddress=new Uri(address)};
 int checks=0;
@@ -26,12 +39,13 @@ async Task<string> Post(string action,string token,params(string Name,string Val
  var data=values.Select(v=>new KeyValuePair<string,string>(v.Name,v.Value)).Append(new("__RequestVerificationToken",token));
  var r=await http.PostAsync("/CargarPrimas/"+action,new FormUrlEncodedContent(data));Check(r.StatusCode==HttpStatusCode.OK,$"POST {action}: {r.StatusCode}");return await r.Content.ReadAsStringAsync();
 }
-var html=await Get("/CargarPrimas");Check(html.Contains("Cargar Primas Por Producto")&&html.Contains("/CargarPrimas"),"Menu and module");
+var html=await Get("/CargarPrimas");Check(html.Contains("Cargar Primas Por Producto")&&html.Contains("/CargarPrimas")&&html.Contains("Replicar Tabla de Beneficios"),"Authenticated menu and module without operation grants");
 Check(!string.IsNullOrEmpty(Token(html)),"Antiforgery generated");
 var denied=await http.PostAsync("/CargarPrimas/Ejecutar",new FormUrlEncodedContent(new Dictionary<string,string>{{"id",FakeStore.Id}}));Check(denied.StatusCode==HttpStatusCode.BadRequest,"Mutation without antiforgery denied");
-html=await Get("/CargarPrimas/Seleccionar/"+FakeStore.Id);Check(html.Contains("Seleccionar roles")&&html.Contains("Seleccionar regionales")&&html.Contains("NUSERCODE"),"Selection steps");
+html=await Get("/CargarPrimas/Seleccionar/"+FakeStore.Id);Check(html.Contains("Seleccionar roles")&&html.Contains("Seleccionar regionales")&&!html.Contains("name=\"usuario\""),"Selection uses the authenticated user");
 Check(html.Contains("4. Eliminar primas actuales del producto")&&html.Contains("Todas las regionales")&&html.Contains("name=\"regionalesEliminar\""),"Optional purge step rendered after regionales");
-html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("usuario","7"),("fechaEfecto","2026-01-02"),("eliminarPrimas","true"),("regionalesEliminar","1"));
+html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("usuario","999"),("fechaEfecto","2026-01-02"),("eliminarPrimas","true"),("regionalesEliminar","1"));
+Check(store.Plan?.Usuario == 7, "Oracle actor comes from the authenticated account");
 Check(store.Plan?.Total==120,"Frozen expansion volume");
 Check(store.Plan!.EliminarPrimasPrevias&&store.Plan.RegionalesAEliminar.SequenceEqual([1])&&!store.Plan.EliminarTodasLasRegionales,"Purge offices stored in the frozen plan");
 Check(html.Contains("Se eliminarán primas existentes")&&html.Contains("las regionales 1"),"Review states the purge scope");
@@ -48,8 +62,8 @@ html=await Post("Ejecutar",Token(html),("id",FakeStore.Id),("revision",revision)
 Check(store.State=="EN_COLA"&&html.Contains("Carga y conciliación"),"Confirm queues import");
 html=await Post("Pausar",Token(html),("id",FakeStore.Id));Check(store.State=="PAUSADO"&&html.Contains("Reanudar carga"),"Pause");
 html=await Post("CambiarConfiguracion",Token(html),("id",FakeStore.Id));Check(store.State=="BORRADOR"&&html.Contains("2026-01-02"),"Paused import can revise date retaining selection");
-html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("usuario","7"),("fechaEfecto",""));Check(store.State=="BORRADOR","Missing effective date cannot produce a reviewed plan");
-html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("usuario","7"),("fechaEfecto","2026-01-02"));
+html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("fechaEfecto",""));Check(store.State=="BORRADOR","Missing effective date cannot produce a reviewed plan");
+html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("fechaEfecto","2026-01-02"));
 Check(store.Plan?.EliminarPrimasPrevias==false&&store.Plan!.RegionalesAEliminar.Length==0,"Purge is optional: omitting it keeps the usual renewal");
 Check(html.Contains("No se eliminarán primas existentes"),"Review explains when nothing is deleted");
 store.State="PAUSADO";
@@ -59,7 +73,7 @@ response=await http.GetAsync("/CargarPrimas/DescargarInforme/"+FakeStore.Id);Che
 store.Plan=store.Plan! with{TarifasAnterioresCerradas=60};store.State="COMPLETADO";
 html=await Get("/CargarPrimas/Progreso/"+FakeStore.Id);Check(html.Contains("Tarifas anteriores cerradas")&&html.Contains("02/01/2026"),"Completion displays closed versions and effective date");
 response=await http.GetAsync("/CargarPrimas/DescargarInforme/"+FakeStore.Id);var report=await response.Content.ReadAsStringAsync();Check(report.Contains("TarifasAnterioresCerradas")&&report.Contains("2026-01-02"),"Audit report includes renewal result");
-html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("usuario","7"),("fechaEfecto","2026-01-02"),("eliminarPrimas","true"),("todasRegionales","true"));
+html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("fechaEfecto","2026-01-02"),("eliminarPrimas","true"),("todasRegionales","true"));
 Check(store.Plan?.EliminarTodasLasRegionales==true&&store.Plan!.EliminarPrimasPrevias&&store.Plan.RegionalesAEliminar.Length==0,"All-regionales purge stored without an explicit list");
 Check(html.Contains("todas las regionales"),"Review states the all-regionales purge");
 response=await http.GetAsync("/CargarPrimas/DescargarInforme/"+FakeStore.Id);report=await response.Content.ReadAsStringAsync();

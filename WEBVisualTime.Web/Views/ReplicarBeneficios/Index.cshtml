@@ -45,9 +45,6 @@ else
                     <div class="form-check"><input class="form-check-input" type="checkbox" id="dest-@m.Codigo" name="destinos" value="@m.Codigo" checked="@(Model.Operacion?.Plan.Destinos.Contains(m.Codigo) == true)" /><label class="form-check-label" for="dest-@m.Codigo">@m.Codigo — @m.Nombre</label></div>
                 }
             </fieldset>
-            <label for="usuario" class="form-label">Código de usuario Oracle responsable</label>
-            <input id="usuario" name="usuario" type="number" min="1" value="@(Model.Operacion?.Plan.Usuario ?? 1)" required class="form-control" />
-            <p class="form-text">Usuario declarado, validado contra USERS. No sustituye autenticación.</p>
             <button class="btn btn-primary">@(Model.Operacion is null ? "Preparar revisión" : "Guardar cambios y revisar")</button>
             @if (Model.Operacion is not null) { <a class="btn btn-outline-secondary" asp-action="Operacion" asp-route-id="@Model.Operacion.Id">Cancelar cambios</a> }
         </form>

@@ -15,9 +15,18 @@
             <a class="navbar-brand text-white text-decoration-none mb-4 fs-4" asp-controller="Home" asp-action="Index">
                 <i class="bi bi-building"></i> WEBVisualTime.Web
             </a>
-            <a class="nav-link text-white py-2" asp-controller="CargarPrimas" asp-action="Index"><i class="bi bi-upload"></i> Cargar Primas Por Producto</a>
-            <a class="nav-link text-white py-2" asp-controller="ConsultarPrimas" asp-action="Index"><i class="bi bi-search"></i> Ver Primas Por Producto</a>
-            <a class="nav-link text-white py-2" asp-controller="ReplicarBeneficios" asp-action="Index"><i class="bi bi-copy"></i> Replicar Tabla de Beneficios</a>
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                <div class="mb-3">
+                    <p class="mb-1 text-break">@User.Identity.Name</p>
+                    <form asp-controller="Cuenta" asp-action="Salir" method="post">
+                        <button type="submit" class="btn btn-sm btn-outline-light">Cerrar sesión</button>
+                    </form>
+                </div>
+                <a class="nav-link text-white py-2" asp-controller="CargarPrimas" asp-action="Index"><i class="bi bi-upload"></i> Cargar Primas Por Producto</a>
+                <a class="nav-link text-white py-2" asp-controller="ConsultarPrimas" asp-action="Index"><i class="bi bi-search"></i> Ver Primas Por Producto</a>
+                <a class="nav-link text-white py-2" asp-controller="ReplicarBeneficios" asp-action="Index"><i class="bi bi-copy"></i> Replicar Tabla de Beneficios</a>
+            }
             <hr class="text-secondary" />
             <ul class="nav nav-pills flex-column mb-auto">
                 <li class="nav-item">

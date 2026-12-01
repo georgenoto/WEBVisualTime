@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics;
 using System.Diagnostics;
 using WEBVisualTime.Web.Models;
@@ -7,6 +8,7 @@ namespace WEBVisualTime.Web.Controllers;
 
 public class HomeController : Controller
 {
+    [AllowAnonymous]
     [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
     public IActionResult Error()
     {

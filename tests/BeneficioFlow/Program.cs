@@ -1,20 +1,33 @@
 using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using WEBVisualTime.Entidades.ReplicaBeneficios;
+using WEBVisualTime.Servicios.Autenticacion;
 
 using WEBVisualTime.Web.Controllers;
+using WEBVisualTime.Web.Infrastructure;
 
 var builder=WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
 builder.Configuration["ReplicaBeneficios:Habilitado"]="true";
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var store=new FakeStore();builder.Services.AddSingleton<IReplicaBeneficiosStore>(store);
 builder.Services.AddControllersWithViews().AddApplicationPart(typeof(ReplicarBeneficiosController).Assembly).ConfigureApplicationPartManager(m=>m.FeatureProviders.Add(new OnlyBeneficios()));
-await using var app=builder.Build();app.UseRouting();app.MapControllerRoute("default","{controller=ReplicarBeneficios}/{action=Index}/{id?}");await app.StartAsync();
+await using var app=builder.Build();
+app.UseRouting();
+app.Use((context, next) =>
+{
+    context.User = VisualTimeAccess.CreatePrincipal(new FrontOfficeAccount(123, "Cuenta de QA", 7));
+    return next(context);
+});
+app.UseAuthorization();
+app.MapControllerRoute("default","{controller=ReplicarBeneficios}/{action=Index}/{id?}");await app.StartAsync();
 var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
 using var http=new HttpClient(new HttpClientHandler{CookieContainer=new CookieContainer(),AllowAutoRedirect=true}){BaseAddress=new Uri(address)};
 int checks=0;
@@ -28,7 +41,8 @@ async Task<string> Post(string action,string token,params(string Name,string Val
 }
 
 var html=await Get("/ReplicarBeneficios?producto=2");
-Check(Regex.IsMatch(html,"name=\"usuario\"[^>]*value=\"1\""),"Default user is 1");
+Check(html.Contains("Cargar Primas Por Producto")&&html.Contains("Replicar Tabla de Beneficios"),"Authenticated menu without operation grants");
+Check(!html.Contains("name=\"usuario\""),"Preparation uses the authenticated user");
 Check(html.Contains("Salud &lt;especial&gt;")&&html.Contains("11/11/2026 09:20:00")&&html.Contains("11/11/2026 09:25:00"),"History displays encoded product and creation/execution dates");
 Check(html.Contains("Ver detalle")&&html.Contains("Destinos")&&html.Contains("Estado"),"Descriptive history");
 var denied=await http.PostAsync("/ReplicarBeneficios/Preparar",new FormUrlEncodedContent(new Dictionary<string,string>()));
@@ -39,10 +53,11 @@ html=await Get("/ReplicarBeneficios?id="+FakeStore.Id);
 Check(Regex.IsMatch(html,"value=\"10\"[^>]*checked"),"Selected destination preserved when returning");
 Check(Regex.IsMatch(html,"value=\"5\"[^>]*selected"),"Base preserved when returning");
 var stale=store.Revision;
-html=await Post("Preparar",Token(html),("id",FakeStore.Id),("revision",stale),("producto","2"),("moduloBase","5"),("destinos","10"),("destinos","15"),("usuario","1"));
+html=await Post("Preparar",Token(html),("id",FakeStore.Id),("revision",stale),("producto","2"),("moduloBase","5"),("destinos","10"),("destinos","15"),("usuario","999"));
+Check(store.Plan.Usuario == 7,"Oracle actor comes from the authenticated account");
 Check(store.Plan.Destinos.SequenceEqual(new[]{10,15})&&store.Revision!=stale,"Add destination and invalidate prior revision");
 html=await Get("/ReplicarBeneficios?id="+FakeStore.Id);
-html=await Post("Preparar",Token(html),("id",FakeStore.Id),("revision",store.Revision),("producto","2"),("moduloBase","5"),("destinos","15"),("usuario","1"));
+html=await Post("Preparar",Token(html),("id",FakeStore.Id),("revision",store.Revision),("producto","2"),("moduloBase","5"),("destinos","15"));
 Check(store.Plan.Destinos.SequenceEqual(new[]{15}),"Remove destination before execution");
 var current=store.Revision; var validToken=Token(html);
 html=await Post("Accion",Token(html),("id",FakeStore.Id),("accion","ejecutar"),("revision",stale),("confirmar","true"));
@@ -52,7 +67,7 @@ Check(store.State=="EN_COLA","Current review queues operation");
 Check(!html.Contains("Pausar entre segmentos")&&!html.Contains("Actualizar progreso")&&html.Contains("beneficios-progreso"),"Active operation has automatic progress without extra buttons");
 html=await Get("/ReplicarBeneficios?id="+FakeStore.Id);
 Check(!html.Contains("Guardar cambios y revisar"),"Running operation cannot return to edit");
-html=await Post("Preparar",validToken,("id",FakeStore.Id),("revision",current),("producto","2"),("moduloBase","5"),("destinos","10"),("usuario","1"));
+html=await Post("Preparar",validToken,("id",FakeStore.Id),("revision",current),("producto","2"),("moduloBase","5"),("destinos","10"));
 Check(store.Plan.Destinos.SequenceEqual(new[]{15})&&store.State=="EN_COLA","Direct edit after execution rejected");
 store.State="ERROR";html=await Get("/ReplicarBeneficios/Operacion/"+FakeStore.Id);
 Check(html.Contains("Reintentar desde el avance confirmado"),"Error recovery retained");

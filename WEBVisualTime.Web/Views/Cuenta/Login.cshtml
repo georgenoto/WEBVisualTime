@@ -1,0 +1,30 @@
+@model WEBVisualTime.Web.Controllers.LoginInput
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Iniciar sesión | VisualTime</title>
+    <link rel="stylesheet" href="~/css/login.css" asp-append-version="true" />
+</head>
+<body class="login">
+    <main class="login-panel">
+        <p class="login-brand">VisualTime</p>
+        <h1>Iniciar sesión</h1>
+        <form asp-action="Login" method="post">
+            <div asp-validation-summary="ModelOnly" class="login-error" role="alert"></div>
+            <input asp-for="ReturnUrl" type="hidden" />
+            <label asp-for="Email">Correo electrónico</label>
+            <input asp-for="Email" type="email" autocomplete="username" maxlength="255" required autofocus />
+            <span asp-validation-for="Email" class="login-error"></span>
+            <label for="Password">Contraseña</label>
+            <input id="Password" name="Password" type="password" autocomplete="current-password" maxlength="1024" required />
+            <span asp-validation-for="Password" class="login-error"></span>
+            <button type="submit">Ingresar</button>
+        </form>
+    </main>
+</body>
+</html>

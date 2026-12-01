@@ -1,7 +1,14 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using WEBVisualTime.Datos;
+using WEBVisualTime.Datos.Autenticacion;
 using WEBVisualTime.Datos.Repositories;
+using WEBVisualTime.Entidades.Autenticacion;
 using WEBVisualTime.Servicios;
+using WEBVisualTime.Servicios.Autenticacion;
+using WEBVisualTime.Web.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,7 +31,37 @@ builder.Services.AddHostedService<WEBVisualTime.Web.Infrastructure.PrimaImportac
 builder.Services.AddScoped<WEBVisualTime.Entidades.ReplicaBeneficios.IReplicaBeneficiosStore, WEBVisualTime.Datos.ReplicaBeneficios.OracleReplicaBeneficiosStore>();
 builder.Services.AddHostedService<WEBVisualTime.Web.Infrastructure.ReplicaBeneficiosWorker>();
 
-// 4. Add MVC Controllers and Views
+builder.Services.AddScoped<IFrontOfficeAccounts, OracleFrontOfficeAccounts>();
+builder.Services.AddScoped<IFrontOfficeAuthentication, FrontOfficeAuthentication>();
+builder.Services.AddSingleton(new MembershipPasswordVerifier(builder.Configuration["FrontOfficeAuth:DecryptionKey"]));
+builder.Services.AddSingleton<FrontOfficeLoginAttempts>();
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+{
+    options.LoginPath = "/Cuenta/Login";
+    options.Cookie.Name = "__Host-VisualTime";
+    options.Cookie.Path = "/";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.ExpireTimeSpan = VisualTimeAccess.SessionLifetime;
+    options.SlidingExpiration = false;
+    options.Events.OnValidatePrincipal = VisualTimeAccess.ValidateSessionAsync;
+});
+
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("login", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+        httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+
+builder.Services.AddAntiforgery(options => options.Cookie.SecurePolicy = CookieSecurePolicy.Always);
+
 builder.Services.AddControllersWithViews(options =>
     options.Filters.Add<WEBVisualTime.Web.Controllers.Common.OperationExceptionFilter>());
 
@@ -41,7 +78,8 @@ app.UseHttpsRedirection();
 app.UseStaticFiles();
 
 app.UseRouting();
-
+app.UseRateLimiter();
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllerRoute(

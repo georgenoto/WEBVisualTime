@@ -2,10 +2,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Globalization;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using WEBVisualTime.Entidades.ImportacionPrimas;
 using WEBVisualTime.Servicios.ImportacionPrimas;
 using WEBVisualTime.Web.Models;
+using WEBVisualTime.Web.Infrastructure;
 
 namespace WEBVisualTime.Web.Controllers;
 
@@ -51,11 +53,13 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
         catch(Exception ex) when(ex is not OperationCanceledException) { Error(ex); return RedirectToAction(nameof(Index)); }
     }
     [HttpPost,ValidateAntiForgeryToken]
-    public async Task<IActionResult> Preparar(string id,int[] roles,int[] regionales,int usuario,string? fechaEfecto,bool eliminarPrimas,bool todasRegionales,int[]? regionalesEliminar,CancellationToken ct)
+    public async Task<IActionResult> Preparar(string id,int[] roles,int[] regionales,string? fechaEfecto,bool eliminarPrimas,bool todasRegionales,int[]? regionalesEliminar,CancellationToken ct)
     {
         try
         {
             EnsureEnabled();
+            if (VisualTimeAccess.OracleUserCode(User) is not int usuario)
+                throw new ArgumentException("Falta el código Oracle (USERCODE) de la cuenta de FrontOffice.");
             if (!DateTime.TryParseExact(fechaEfecto,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var efecto))
                 throw new ArgumentException("Seleccione la fecha de efecto de las nuevas tarifas.");
             // Optional purge: without the checkbox the plan keeps the usual renewal only.
@@ -90,7 +94,14 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     [HttpPost,ValidateAntiForgeryToken]
     public async Task<IActionResult> Ejecutar(string id,string revision,bool confirmar,CancellationToken ct)
     {
-        try { EnsureEnabled(); if(!confirmar)throw new ArgumentException("Confirme la revisión antes de ejecutar."); await store.EncolarAsync(id,revision,ct); }
+        try
+        {
+            EnsureEnabled();
+            if (!confirmar) throw new ArgumentException("Confirme la revisión antes de ejecutar.");
+            await store.EncolarAsync(id, revision, ct);
+            logger.LogInformation("Publicación de primas {Id} solicitada por la cuenta {UserId}.",
+                id, User.FindFirstValue(ClaimTypes.NameIdentifier));
+        }
         catch(Exception ex) when(ex is not OperationCanceledException) { Error(ex); }
         return RedirectToAction(nameof(Progreso),new{id});
     }

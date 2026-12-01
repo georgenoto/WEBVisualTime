@@ -12,7 +12,6 @@
 <label class="form-label mt-3" for="fechaEfecto">Fecha de efecto</label>
 <input type="date" id="fechaEfecto" name="fechaEfecto" class="form-control" min="1900-01-01" max="2200-12-31" value="@((Model.Plan?.FechaEfecto ?? new DateTime(2024, 1, 1)).ToString("yyyy-MM-dd"))" required />
 <p class="text-muted">Se aplica a todas las tarifas nuevas, reemplazando la fecha del Excel. También será la fecha de anulación de las tarifas anteriores de las mismas combinaciones, aunque sus rangos sean diferentes. Por ejemplo, 02/01/2026 significa 2 de enero de 2026.</p>
-<label class="form-label mt-3" for="usuario">Código del usuario Oracle que declara esta carga (NUSERCODE)</label><input type="number" min="1" max="2147483647" name="usuario" id="usuario" class="form-control" value="@(Model.Plan?.Usuario ?? 1)" required />
 <p class="text-muted">Se valida contra USERS. Este código declarado no sustituye el inicio de sesión.</p>
 <p id="volumen" class="fw-bold" data-filas="@Model.Documento.Filas.Count"></p>
 <button type="button" class="btn btn-outline-secondary" id="volver-roles">Volver a roles</button> <button type="button" class="btn btn-primary" id="siguiente-eliminar">Continuar a eliminación (opcional)</button>
