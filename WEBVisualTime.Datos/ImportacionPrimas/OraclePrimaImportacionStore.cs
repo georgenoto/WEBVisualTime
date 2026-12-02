@@ -10,8 +10,8 @@ namespace WEBVisualTime.Datos.ImportacionPrimas;
 
 public sealed class OraclePrimaImportacionStore(AppDbContext db, ILogger<OraclePrimaImportacionStore> logger) : IPrimaImportacionStore
 {
-    const string Jobs = "INSUDB.TEMP_VT_PRIMA_IMPORT";
-    const string Stage = "INSUDB.TEMP_VT_PRIMA_STAGE";
+    const string Jobs = "INSUDB.NSB_TEMP_PRIMA_IMPORT";
+    const string Stage = "INSUDB.NSB_TEMP_PRIMA_STAGE";
     public const string Columns = PrimaPublicacionSql.Columns;
     public static readonly string[] Keys = PrimaPublicacionSql.Keys;
     async Task<OracleConnection> Open(CancellationToken ct)

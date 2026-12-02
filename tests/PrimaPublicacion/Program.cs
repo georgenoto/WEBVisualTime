@@ -21,7 +21,7 @@ string Run(string sql)
     GC.KeepAlive(cb);return result;
 }
 long Count(string sql)=>long.Parse(Run(sql),CultureInfo.InvariantCulture);
-const string Target="INSUDB.TAR_HEALT_PREM",Stage="INSUDB.TEMP_VT_PRIMA_STAGE";
+const string Target="INSUDB.TAR_HEALT_PREM",Stage="INSUDB.NSB_TEMP_PRIMA_STAGE";
 var columns=PrimaPublicacionSql.Columns.Split(',');
 string Define(string col)=>col+(col.StartsWith('D')?" TEXT":" NUMERIC");
 void Add(string table,params (string Key,string Value)[] overrides)

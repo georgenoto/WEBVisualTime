@@ -32,7 +32,7 @@ public sealed class OracleReplicaBeneficiosStore(AppDbContext db, ILogger<Oracle
     static async Task<long> Number(OracleConnection c, string sql, CancellationToken ct, params (string, object?)[] a)
     { using var cmd = Cmd(c, sql, a); return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct)); }
     static Task<int> Event(OracleConnection c, string id, string action, string detail, CancellationToken ct) =>
-        Exec(c, "INSERT INTO INSUDB.TEMP_VT_BEN_EVENTO(EVENTO_ID,ID,FECHA,ACCION,DETALLE) VALUES(:eventId,:id,SYSDATE,:action,:detail)", ct,
+        Exec(c, "INSERT INTO INSUDB.NSB_TEMP_BEN_EVENTO(EVENTO_ID,ID,FECHA,ACCION,DETALLE) VALUES(:eventId,:id,SYSDATE,:action,:detail)", ct,
             ("eventId", Guid.NewGuid().ToString("N")), ("id", id), ("action", action), ("detail", detail));
     static void CheckId(string id) { if (!Guid.TryParseExact(id, "N", out _)) throw new ArgumentException("Identificador inválido."); }
     static (string, object?)[] Args(string id, BeneficioPlan p) => [("id", id), ("ramo", p.Ramo), ("producto", p.Producto), ("base", p.Base), ("usuario", p.Usuario)];
@@ -48,7 +48,7 @@ public sealed class OracleReplicaBeneficiosStore(AppDbContext db, ILogger<Oracle
     public async Task<List<BeneficioResumen>> RecientesAsync(CancellationToken ct)
     {
         using var c = await Open(ct);
-        using var cmd = Cmd(c, $"SELECT j.ID,j.ESTADO,j.PLAN,j.CREADO,(SELECT MAX(e.FECHA) FROM INSUDB.TEMP_VT_BEN_EVENTO e WHERE e.ID=j.ID AND e.ACCION='COMPLETADO') FROM {Jobs} j ORDER BY j.CREADO DESC FETCH FIRST 30 ROWS ONLY");
+        using var cmd = Cmd(c, $"SELECT j.ID,j.ESTADO,j.PLAN,j.CREADO,(SELECT MAX(e.FECHA) FROM INSUDB.NSB_TEMP_BEN_EVENTO e WHERE e.ID=j.ID AND e.ACCION='COMPLETADO') FROM {Jobs} j ORDER BY j.CREADO DESC FETCH FIRST 30 ROWS ONLY");
         using var r = await cmd.ExecuteReaderAsync(ct); var result = new List<BeneficioResumen>();
         while (await r.ReadAsync(ct)) result.Add(new(r.GetString(0), r.GetString(1), JsonSerializer.Deserialize<BeneficioPlan>(r.GetString(2))!, r.GetDateTime(3), r.IsDBNull(4) ? null : r.GetDateTime(4)));
         return result;
