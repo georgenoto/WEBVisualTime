@@ -15,6 +15,7 @@ using WEBVisualTime.Entidades.Common;
 using ClientController = WEBVisualTime.Web.Insudb.Controllers.CLIENTController;
 
 var builder=WebApplication.CreateBuilder(args);
+WEBVisualTime.Web.Infrastructure.SeguridadMvc.AddSeguridadMvc(builder.Services);
 builder.WebHost.UseUrls("http://127.0.0.1:0");
 var logs=new RecordedLogs();
 builder.Logging.ClearProviders();builder.Logging.AddProvider(logs);

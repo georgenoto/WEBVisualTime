@@ -111,10 +111,17 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ILogger<OracleP
         if (changed == 0 && await Count(c,$"SELECT COUNT(*) FROM {Jobs} WHERE ID=:id AND PLAN_HASH=:hash AND ESTADO IN ('EN_COLA','PREPARANDO','COMPLETADO')",ct,("id",id),("hash",revision))==0)
             throw new ArgumentException("La revisión cambió. Vuelva a revisar antes de confirmar.");
     }
-    public async Task ReanudarAsync(string id, CancellationToken ct)
+    public async Task ReanudarAsync(string id, CancellationToken ct, string? revision = null)
     {
         Id(id); using var c = await Open(ct);
-        await Execute(c, $"UPDATE {Jobs} SET ESTADO='EN_COLA',ERROR=NULL WHERE ID=:id AND ESTADO IN ('ERROR','PAUSADO')", ct, ("id", id));
+        var sql = $"UPDATE {Jobs} SET ESTADO='EN_COLA',ERROR=NULL WHERE ID=:id AND ESTADO IN ('ERROR','PAUSADO')";
+        if (revision is null)
+        {
+            await Execute(c, sql, ct, ("id", id));
+            return;
+        }
+        if (await Execute(c, sql + " AND PLAN_HASH=:hash", ct, ("id", id), ("hash", revision)) == 0)
+            throw new ArgumentException("La operación o su revisión cambió. Recargue antes de reanudar.");
     }
     public async Task PausarAsync(string id,CancellationToken ct)
     {

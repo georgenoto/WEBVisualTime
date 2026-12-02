@@ -1,0 +1,81 @@
+# Plan del módulo de seguridad de WEBVisualTime
+
+Un usuario de FrontOffice puede tener varios roles. Cada rol concede acciones sobre vistas concretas. El menú se arma a partir de los permisos efectivos de la cuenta y de la estructura configurada en Oracle.
+
+El módulo tendrá tablas propias con el prefijo `NSB_SEG_`. Se propone el esquema `INSUDB` por coherencia con los scripts Oracle del proyecto. La identidad se vincula por `USERID` a `FRONTOFFICE.USERMEMBER`. El `USERCODE` se conserva como identificador de las operaciones de primas y beneficios.
+
+## Modelo de datos
+
+Las ocho tablas usan una sola columna `ID` como clave primaria. Oracle la genera como `RAW(16)` con `SYS_GUID()`. Los catálogos conservan un `CODIGO` único y las tablas de relación conservan restricciones de unicidad sobre sus combinaciones funcionales.
+
+| Tabla | Función | Clave y relaciones |
+|---|---|---|
+| `NSB_SEG_ACCION` | Catálogo de acciones como Ver, Editar, Actualizar, Eliminar y Reporte. | `CODIGO` único y estable. |
+| `NSB_SEG_VISTA` | Catálogo de pantallas o módulos que se pueden proteger y ubicar en el menú. | `CODIGO` único, vinculado en MVC a una ruta registrada. |
+| `NSB_SEG_VISTA_ACCION` | Declara qué acciones admite cada vista. | `VISTA_ID` y `ACCION_ID` forman un par único. |
+| `NSB_SEG_ROL` | Catálogo de perfiles como Administrador o Diseñador de producto. | `CODIGO` único y estable, con estado activo. |
+| `NSB_SEG_ROL_PERMISO` | Concede una acción sobre una vista a un rol. | `ROL_ID` y `VISTA_ACCION_ID` forman un par único y referencian las tablas de rol y de vista-acción. |
+| `NSB_SEG_USUARIO_ROL` | Vincula usuarios de FrontOffice con uno o varios roles. | `USERID` y `ROL_ID` forman un par único. Conserva estado y fecha de asignación. |
+| `NSB_SEG_MENU_ITEM` | Árbol de navegación con grupos, subgrupos y enlaces. | Código único, `PADRE_ID` y `VISTA_ID` opcionales, título, icono, orden y estado. Un elemento con vista es un enlace. |
+| `NSB_SEG_AUDITORIA` | Historial de cambios de roles, permisos, asignaciones y menú. | ID, fecha, actor, objeto afectado y valores antes y después. El arranque inicial identifica al ejecutor Oracle. |
+
+La relación con FrontOffice se valida al asignar un rol. Se mantiene como vínculo lógico entre esquemas para utilizar el permiso de lectura existente. Los permisos efectivos son la unión de las concesiones de las asignaciones activas a roles activos, sobre vistas y acciones activas. Cada operación considera también las reglas funcionales del flujo.
+
+## Funciones del piloto
+
+| Vista | Acciones a proteger | Aplicación en MVC |
+|---|---|---|
+| **Cargar Primas** | `VER`, `PREPARAR`, `EJECUTAR`, `REPORTE`, `ELIMINAR_PRIMAS_VIGENTES` | Ver incluye seguimiento y revisión. Preparar incluye importar y cambiar el borrador. Ejecutar cubre publicar, pausar y reanudar. Reporte cubre la descarga. La eliminación exige el permiso específico al configurar y al encolar un plan que la incluya. |
+| **Replicar Tabla de Beneficios** | `VER`, `PREPARAR`, `EJECUTAR`, `REPORTE` | Ver incluye detalle y progreso. Preparar cubre crear y editar la réplica. Ejecutar cubre publicar y reintentar los trabajos habilitados. Reporte cubre el informe. La acción de restauración requiere decisión de negocio y una regla explícita antes de habilitarla. |
+| **Ver Primas** | `VER` | Cubre la pantalla de consulta y sus solicitudes de datos. |
+| **Seguridad** | `VER`, `ADMINISTRAR` | Ver abre el módulo. Administrar permite modificar roles, asignaciones, permisos y menú, y consultar su historial. |
+
+Como perfil piloto, **Diseñador de producto** tendría `VER` en los tres módulos de negocio y `PREPARAR` en carga y réplica. Los permisos de ejecución, reportes y eliminación se asignarán después de validar la matriz con los responsables. `EDITAR`, `ACTUALIZAR` y `ELIMINAR` quedan disponibles en el catálogo para las pantallas que los requieran.
+
+## Etapas de implementación
+
+1. **Instalar la base en QA.** Crear los objetos `NSB_SEG_`. Registrar al primer administrador con una cuenta de empleado que ya pueda iniciar sesión. Revisar con el DBA la cuenta de conexión de la aplicación y los privilegios sobre las tablas nuevas. Para una cuenta técnica separada, dar lectura para resolver accesos, permisos de escritura acotados para administrar el catálogo e inserción en auditoría.
+2. **Resolver permisos en ASP.NET Core.** Leer el `USERID` de la sesión y evaluar políticas por vista y acción en los controladores MVC. Proteger las rutas directas, las consultas auxiliares y los POST. En los módulos habilitados para el piloto, una acción requiere una política aplicable y una concesión vigente. Consultar la autorización actual antes de encolar publicaciones, réplicas o eliminaciones, usando la revisión exacta del plan del flujo existente. Si falla la consulta de permisos, impedir la operación y conservar una referencia de soporte.
+3. **Construir la administración.** Crear pantallas para roles, su matriz de acciones por vista, asignaciones por usuario, editor de menú y auditoría. Buscar cuentas en FrontOffice en modo lectura. Registrar cada cambio y su auditoría en una transacción. Proteger la última asignación de administrador efectivo frente a bajas simultáneas.
+4. **Renderizar el menú dinámico.** Vincular cada código de vista con una ruta MVC registrada. Permitir crear grupos, mover enlaces, cambiar orden y editar títulos. Validar que la jerarquía carezca de ciclos, que los enlaces cuelguen de grupos y que las vistas estén registradas. Mostrar cada enlace si el usuario tiene `VER` en la vista y ocultar grupos sin enlaces visibles. El mismo permiso rige para una URL directa.
+5. **Activar y verificar el piloto.** Confirmar la matriz y asignar los roles antes de exigirla en los tres módulos. Probar un usuario sin roles, uno con varios roles, una revocación con sesión abierta, una llamada directa sin permiso, una eliminación opcional sin concesión y la auditoría de cambios. Verificar también que los usuarios con acceso puedan finalizar los flujos existentes. Extender el modelo a catálogos y a Web API cuando se defina su matriz.
+
+## Instalación inicial del administrador
+
+Desde SQL*Plus, usar una sesión dedicada de `INSUDB` en QA y ejecutar los scripts en este orden.
+
+```sql
+@scripts/oracle-seguridad-esquema.sql
+@scripts/oracle-seguridad-admin.sql
+```
+
+El script inicial valida en FrontOffice la cuenta `58793`, `gnoto@nacionalseguros.com.bo`, `e_gnoto`. Los tres datos deben corresponder a un empleado aprobado, desbloqueado, activo y con correo único. Luego carga el catálogo inicial y el grupo **Diseñador**, asigna a esa cuenta el rol `ADMINISTRADOR` con `SEGURIDAD:VER` y `SEGURIDAD:ADMINISTRAR`, y registra el arranque en auditoría. Las operaciones de primas y beneficios requieren sus propias concesiones.
+
+Repetir el arranque para la cuenta configurada conserva el estado actual, incluso si el rol fue revocado posteriormente. Si el arranque ya registró otro `USERID`, el script detiene la ejecución. El alta inicial se confirma en una sola transacción. El script de esquema se ejecuta una vez porque el DDL de Oracle confirma cada creación de objeto de forma implícita. Si el esquema anterior ya está instalado, aplicar una migración antes del alta inicial. Si falla durante la instalación, revisar con el DBA qué objetos quedaron creados antes de continuar. [Control de errores de SQL*Plus](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqpug/using-substitution-variables-sqlplus.html)
+
+## Activación de la primera entrega
+
+Después de ejecutar ambos scripts en QA, habilitar la administración con `Seguridad__Habilitada=true`, iniciar sesión como `e_gnoto` y abrir **Seguridad**. La gestión está organizada en seis secciones.
+
+| Sección | Uso |
+|---|---|
+| Roles | Crear un rol, editar su descripción o cambiar su estado. |
+| Permisos | Conceder o revocar las acciones de un rol por módulo. |
+| Usuarios | Asignar y revocar un rol por `USERID`. |
+| Módulos | Registrar pantallas de catálogo existentes y definir su nombre y estado. Al registrar un catálogo se agregan sus acciones comunes a la matriz. |
+| Menú | Crear grupos y enlaces, moverlos y ajustar su orden. |
+| Auditoría | Consultar los últimos cambios y su responsable. |
+
+El catálogo de vistas y acciones del piloto se carga con el script inicial. Para colocar otro catálogo en un grupo, registrarlo primero en **Módulos** y después crear su enlace en **Menú**.
+
+La conexión usa `ConnectionStrings__DefaultConnection` de forma predeterminada. Configure `ConnectionStrings__Seguridad` si se utiliza una cuenta Oracle separada. Esa cuenta requiere acceso a las tablas `NSB_SEG_` y lectura sobre `FRONTOFFICE.USERMEMBER` para mostrar usuarios asignados y comprobar que quede un administrador habilitado.
+
+El menú configurado en Oracle se muestra al habilitar la administración. Con `Seguridad__PilotoHabilitado=false`, se pueden ver los grupos y enlaces activos de negocio durante la configuración. El enlace **Seguridad** conserva la comprobación de su permiso específico.
+
+Con la matriz revisada y los roles asignados, activar `Seguridad__PilotoHabilitado=true` para aplicar los permisos al menú de negocio y a las solicitudes de Cargar Primas, Ver Primas, Replicar Tabla de Beneficios y los catálogos registrados en **Módulos**. Ambas opciones de activación están deshabilitadas de manera predeterminada. La consulta de permisos se realiza por solicitud, por lo que una revocación se aplica en la siguiente solicitud de la sesión.
+
+### Rol Tablas_Insudb
+
+El script `scripts/oracle-seguridad-tablas-insudb.sql` registra el rol **Tablas_Insudb** y le concede `TABLAS_INSUDB:VER`. Ese permiso cubre la consulta de todos los catálogos MVC del bloque **INSUDB**, incluidos los que se incorporen después. Los permisos de creación, edición, actualización y eliminación se asignan a cada catálogo en **Permisos**.
+
+Ejecute el script después del alta del administrador. El rol queda disponible en **Seguridad → Usuarios** para asignarlo por `USERID`. Con el piloto apagado, puede preparar las asignaciones antes de aplicar la restricción. Con el piloto activo y el alcance instalado, el grupo completo **INSUDB** aparece a quienes tienen `TABLAS_INSUDB:VER`. Las concesiones sobre catálogos específicos permiten acceder por URL y mediante los enlaces configurados en el menú dinámico. Un catálogo desactivado se rechaza al abrirlo.

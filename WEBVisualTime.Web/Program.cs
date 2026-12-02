@@ -47,10 +47,17 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     options.ExpireTimeSpan = VisualTimeAccess.SessionLifetime;
     options.SlidingExpiration = false;
     options.Events.OnValidatePrincipal = VisualTimeAccess.ValidateSessionAsync;
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        context.Response.ContentType = "text/plain; charset=utf-8";
+        return context.Response.WriteAsync("Su cuenta no tiene permiso para realizar esta acción.");
+    };
 });
 
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+builder.Services.AddSeguridadMvc();
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -63,7 +70,10 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddAntiforgery(options => options.Cookie.SecurePolicy = CookieSecurePolicy.Always);
 
 builder.Services.AddControllersWithViews(options =>
-    options.Filters.Add<WEBVisualTime.Web.Controllers.Common.OperationExceptionFilter>());
+{
+    options.Filters.Add<WEBVisualTime.Web.Controllers.Common.OperationExceptionFilter>();
+    options.Filters.Add<SeguridadCatalogoFilter>();
+});
 
 var app = builder.Build();
 

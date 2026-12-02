@@ -1,0 +1,52 @@
+@model WEBVisualTime.Web.Controllers.SeguridadViewModel
+@{
+    var rol = Model.Catalogo.Roles.FirstOrDefault(x => x.Codigo == Model.Rol);
+}
+@if (rol is null)
+{
+    <p>Seleccione un rol para gestionar sus usuarios.</p>
+}
+else
+{
+    <h2 class="h5">Usuarios de @rol.Nombre</h2>
+    @if (Model.PuedeAdministrar)
+    {
+        <form asp-action="Asignar" method="post" class="d-flex align-items-end gap-2 mb-3">
+            <input type="hidden" name="rol" value="@rol.Codigo" />
+            <input type="hidden" name="activo" value="true" />
+            <div>
+                <label for="usuario-asignar" class="form-label">USERID de FrontOffice</label>
+                <input id="usuario-asignar" name="userId" type="number" min="1" max="999999999" class="form-control" required />
+            </div>
+            <button class="btn btn-primary">Asignar</button>
+        </form>
+    }
+    @if (Model.Catalogo.Usuarios.Count == 0)
+    {
+        <p>Este rol aún no tiene usuarios asignados.</p>
+    }
+    else
+    {
+        <table class="table table-sm align-middle">
+            <thead><tr><th>USERID</th><th>Nombre</th><th>Estado</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var usuario in Model.Catalogo.Usuarios)
+            {
+                <tr>
+                    <td>@usuario.UserId</td><td>@usuario.Nombre</td><td>@(usuario.Activo ? "Activo" : "Revocado")</td>
+                    <td>
+                        @if (Model.PuedeAdministrar && usuario.Activo)
+                        {
+                            <form asp-action="Asignar" method="post">
+                                <input type="hidden" name="rol" value="@rol.Codigo" />
+                                <input type="hidden" name="userId" value="@usuario.UserId" />
+                                <button class="btn btn-sm btn-outline-danger" name="activo" value="false">Revocar</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    }
+}

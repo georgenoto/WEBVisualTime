@@ -1,0 +1,16 @@
+@model WEBVisualTime.Web.Controllers.SeguridadViewModel
+<h2 class="h5">Últimos cambios</h2>
+<div class="table-responsive">
+    <table class="table table-sm">
+        <thead><tr><th>Fecha</th><th>Actor</th><th>Evento</th><th>Objeto</th><th>Usuario afectado</th></tr></thead>
+        <tbody>
+        @foreach (var evento in Model.Catalogo.Auditoria)
+        {
+            <tr>
+                <td>@evento.Fecha</td><td>@(evento.Actor?.ToString() ?? "Oracle")</td><td>@evento.Evento</td>
+                <td>@evento.Objeto <span class="text-muted">@evento.Clave</span></td><td>@evento.UsuarioAfectado</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>

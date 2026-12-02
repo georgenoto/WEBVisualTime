@@ -1,0 +1,56 @@
+@model WEBVisualTime.Web.Controllers.SeguridadViewModel
+@{
+    ViewData["Title"] = "Seguridad";
+    var secciones = new (string Codigo, string Titulo)[]
+    {
+        ("roles", "Roles"),
+        ("permisos", "Permisos"),
+        ("usuarios", "Usuarios"),
+        ("modulos", "Módulos"),
+        ("menu", "Menú"),
+        ("auditoria", "Auditoría")
+    };
+    var vistaParcial = Model.Seccion switch
+    {
+        "permisos" => "_Permisos",
+        "usuarios" => "_Usuarios",
+        "modulos" => "_Modulos",
+        "menu" => "_Menu",
+        "auditoria" => "_Auditoria",
+        _ => "_Roles"
+    };
+}
+<h1>Seguridad</h1>
+<nav class="nav nav-tabs mb-4" aria-label="Configuración de seguridad">
+    @foreach (var seccion in secciones.Where(x => x.Codigo != "auditoria" || Model.PuedeAdministrar))
+    {
+        <a asp-action="Index" asp-route-seccion="@seccion.Codigo" asp-route-rol="@Model.Rol"
+           class="nav-link @(Model.Seccion == seccion.Codigo ? "active" : "")"
+           aria-current="@(Model.Seccion == seccion.Codigo ? "page" : null)">@seccion.Titulo</a>
+    }
+</nav>
+@if (TempData["SeguridadError"] is string error)
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+@if (TempData["SeguridadMensaje"] is string mensaje)
+{
+    <div class="alert alert-success" role="status">@mensaje</div>
+}
+@if (Model.Seccion is "permisos" or "usuarios")
+{
+    <form asp-action="Index" method="get" class="d-flex align-items-end gap-2 flex-wrap mb-3">
+        <input type="hidden" name="seccion" value="@Model.Seccion" />
+        <div>
+            <label for="rol-filtro" class="form-label">Rol</label>
+            <select class="form-select" id="rol-filtro" name="rol">
+                @foreach (var opcion in Model.Catalogo.Roles)
+                {
+                    <option value="@opcion.Codigo" selected="@(opcion.Codigo == Model.Rol)">@opcion.Nombre</option>
+                }
+            </select>
+        </div>
+        <button class="btn btn-outline-primary">Consultar</button>
+    </form>
+}
+@await Html.PartialAsync(vistaParcial, Model)

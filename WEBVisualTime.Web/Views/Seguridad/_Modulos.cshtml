@@ -1,0 +1,80 @@
+@using WEBVisualTime.Web.Infrastructure
+@model WEBVisualTime.Web.Controllers.SeguridadViewModel
+@{
+    var seleccionado = Model.Catalogo.Vistas.FirstOrDefault(x => x.Codigo == Model.Vista);
+    var registrados = Model.Catalogo.Vistas.Select(x => x.Codigo).ToHashSet();
+    var disponibles = SeguridadMvc.CatalogosDisponibles.Where(codigo => !registrados.Contains(codigo)).ToArray();
+}
+<div class="row g-4">
+    <section class="col-lg-7">
+        <h2 class="h5">Módulos registrados</h2>
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Módulo</th><th>Estado</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var vista in Model.Catalogo.Vistas)
+            {
+                <tr>
+                    <td>@vista.Nombre <small class="text-muted d-block">@vista.Codigo</small></td>
+                    <td>@(vista.Activo ? "Activo" : "Inactivo")</td>
+                    <td>
+                        @if (Model.PuedeAdministrar && SeguridadMvc.Controlador(vista.Codigo) is not null)
+                        {
+                            <a asp-action="Index" asp-route-seccion="modulos" asp-route-vista="@vista.Codigo">Editar</a>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </section>
+    @if (Model.PuedeAdministrar)
+    {
+        <section class="col-lg-5">
+            <div class="card"><div class="card-body">
+                <h2 class="h5">@(seleccionado is null ? "Registrar módulo" : "Editar módulo")</h2>
+                @if (seleccionado is not null || disponibles.Length > 0)
+                {
+                    <form asp-action="GuardarVista" method="post">
+                        <label for="modulo-codigo" class="form-label">Pantalla de WEBVisualTime</label>
+                        @if (seleccionado is not null)
+                        {
+                            <input id="modulo-codigo" name="vista" class="form-control mb-3" value="@seleccionado.Codigo" readonly />
+                        }
+                        else
+                        {
+                            <select id="modulo-codigo" name="vista" class="form-select mb-3" required>
+                                <option value="">Seleccione una pantalla</option>
+                                @foreach (var codigo in disponibles)
+                                {
+                                    <option value="@codigo">@codigo</option>
+                                }
+                            </select>
+                        }
+                        <label for="modulo-nombre" class="form-label">Nombre visible</label>
+                        <input id="modulo-nombre" name="nombre" class="form-control mb-3" value="@seleccionado?.Nombre" maxlength="100" required />
+                        @if (seleccionado?.Codigo == SeguridadMvc.Seguridad)
+                        {
+                            <input type="hidden" name="activo" value="true" />
+                        }
+                        else
+                        {
+                            <label class="form-check mb-3">
+                                <input class="form-check-input" type="checkbox" name="activo" value="true"
+                                       checked="@(seleccionado?.Activo ?? true)" /> Activo
+                            </label>
+                        }
+                        <button class="btn btn-primary">Guardar módulo</button>
+                        @if (seleccionado is not null)
+                        {
+                            <a class="btn btn-outline-secondary" asp-action="Index" asp-route-seccion="modulos">Registrar otro</a>
+                        }
+                    </form>
+                }
+                else
+                {
+                    <p class="mb-0">Todas las pantallas disponibles ya están registradas.</p>
+                }
+            </div></div>
+        </section>
+    }
+</div>

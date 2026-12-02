@@ -17,6 +17,7 @@ using WEBVisualTime.Servicios.Insudb.DTOs.ADDRESS;
 using WEBVisualTime.Servicios.Services.Common;
 
 var builder = WebApplication.CreateBuilder(args);
+WEBVisualTime.Web.Infrastructure.SeguridadMvc.AddSeguridadMvc(builder.Services);
 builder.Logging.ClearProviders();
 builder.WebHost.UseUrls("http://127.0.0.1:0");
 var data = new AddressService();

@@ -15,6 +15,7 @@ using WEBVisualTime.Web.Infrastructure;
 var builder=WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
 builder.Configuration["CargaPrimas:Habilitado"]="true";
+builder.Services.AddSeguridadMvc();
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var store=new FakeStore();builder.Services.AddSingleton<IPrimaImportacionStore>(store);builder.Services.AddSingleton<PrimaExcelReader>();
@@ -100,7 +101,7 @@ public sealed class FakeStore:IPrimaImportacionStore
  public Task<PrimaCatalogos> CatalogosAsync(CancellationToken ct)=>Task.FromResult(new PrimaCatalogos([new(2,"Titular"),new(21,"Padres")],[new(1,"Santa Cruz")]));
  public Task ConfigurarAsync(string id,PrimaPlan plan,CancellationToken ct){Plan=plan;State="REVISADO";return Task.CompletedTask;}
  public Task EncolarAsync(string id,string revision,CancellationToken ct){State="EN_COLA";return Task.CompletedTask;}
- public Task ReanudarAsync(string id,CancellationToken ct){State="EN_COLA";return Task.CompletedTask;}
+ public Task ReanudarAsync(string id,CancellationToken ct,string? revision=null){State="EN_COLA";return Task.CompletedTask;}
  public Task PausarAsync(string id,CancellationToken ct){State="PAUSADO";return Task.CompletedTask;}
  public Task EditarAsync(string id,CancellationToken ct){State="BORRADOR";return Task.CompletedTask;}
  public Task<bool> ProcesarSiguienteAsync(CancellationToken ct)=>Task.FromResult(false);

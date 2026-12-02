@@ -1,0 +1,227 @@
+using System.Net;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using WEBVisualTime.Entidades.Seguridad;
+using WEBVisualTime.Servicios.Autenticacion;
+using WEBVisualTime.Servicios.Insudb.DTOs.ACTIONS;
+using WEBVisualTime.Servicios.Insudb.Services;
+using WEBVisualTime.Servicios.Services.Common;
+using WEBVisualTime.Web.Controllers;
+using WEBVisualTime.Web.Infrastructure;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.UseUrls("http://127.0.0.1:0");
+builder.Logging.ClearProviders();
+builder.Configuration["Seguridad:Habilitada"] = "true";
+builder.Configuration["Seguridad:PilotoHabilitado"] = "true";
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options => options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = 403;
+        return Task.CompletedTask;
+    });
+builder.Services.AddSeguridadMvc();
+builder.Services.AddAuthorizationBuilder()
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+var store = new FakeSeguridadStore();
+builder.Services.AddSingleton<ISeguridadStore>(store);
+builder.Services.AddSingleton<IFrontOfficeAuthentication, FakeFrontOffice>();
+builder.Services.AddSingleton(DispatchProxy.Create<IACTIONSService, CatalogoSinDatos>());
+builder.Services.AddControllersWithViews(options => options.Filters.Add<SeguridadCatalogoFilter>())
+    .AddApplicationPart(typeof(SeguridadController).Assembly)
+    .ConfigureApplicationPartManager(parts => parts.FeatureProviders.Add(new SoloSeguridad()));
+
+await using var app = builder.Build();
+app.UseRouting();
+app.UseAuthentication();
+app.Use((context, next) =>
+{
+    if (context.Request.Headers["X-Test-Usuario"] == "101")
+        context.User = VisualTimeAccess.CreatePrincipal(new(101, "Cuenta de QA", null));
+    return next(context);
+});
+app.UseAuthorization();
+app.MapControllerRoute("default", "{controller=Seguridad}/{action=Index}/{id?}");
+await app.StartAsync();
+var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(address) };
+
+Check((await http.GetAsync("/Seguridad")).StatusCode == HttpStatusCode.Redirect, "anonymous challenge");
+http.DefaultRequestHeaders.Add("X-Test-Usuario", "101");
+Check((await http.GetAsync("/Seguridad")).StatusCode == HttpStatusCode.Forbidden, "direct URL without permission");
+
+store.Permisos.Add(new("SEGURIDAD", "VER"));
+builder.Configuration["Seguridad:PilotoHabilitado"] = "false";
+var sinPiloto = Sidebar(await http.GetStringAsync("/Seguridad"));
+Check(sinPiloto.Contains("Grupo piloto") && sinPiloto.Contains("Primas desde Oracle") &&
+    sinPiloto.Contains("Réplica desde Oracle"), "configured menu renders before enabling pilot");
+builder.Configuration["Seguridad:PilotoHabilitado"] = "true";
+var consulta = await http.GetStringAsync("/Seguridad");
+Check(!consulta.Contains("Guardar elemento") && !consulta.Contains("Últimos cambios"), "restricted administration UI");
+Check(!consulta.Contains("<summary class=\"text-white py-2\">Grupo piloto"), "empty menu group hidden");
+Check((await PostAsync()).StatusCode == HttpStatusCode.Forbidden, "write denied with VER alone");
+Check((await http.GetAsync("/Seguridad?seccion=auditoria")).StatusCode == HttpStatusCode.Forbidden, "audit route denied with VER alone");
+
+store.Permisos.Add(new("SEGURIDAD", "ADMINISTRAR"));
+store.Permisos.Add(new("VER_PRIMAS", "VER"));
+var admin = await http.GetStringAsync("/Seguridad");
+Check(admin.Contains("Guardar rol") && !admin.Contains("Últimos cambios") && !admin.Contains("Guardar elemento"),
+    "role creation is available by default with separate sections");
+Check((await http.GetStringAsync("/Seguridad?seccion=auditoria")).Contains("Últimos cambios"), "separate audit screen");
+var sidebar = Sidebar(admin);
+Check(sidebar.Contains("Grupo piloto") && sidebar.Contains("Primas desde Oracle") && !sidebar.Contains("Réplica desde Oracle"),
+    "dynamic menu exposes only granted views");
+Check((await PostAsync()).StatusCode == HttpStatusCode.BadRequest, "antiforgery token required");
+var token = WebUtility.HtmlDecode(Regex.Match(admin, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value);
+Check(!string.IsNullOrWhiteSpace(token), "admin form generated antiforgery token");
+Check((await PostAsync(token)).StatusCode == HttpStatusCode.Redirect && store.Actor == 101,
+    "admin write uses authenticated actor");
+store.SimularTimeout = true;
+using (var error = await PostAsync(token))
+{
+    Check(error.StatusCode == HttpStatusCode.Redirect, "timeout returns to the form");
+    var recuperado = WebUtility.HtmlDecode(await http.GetStringAsync(error.Headers.Location));
+    Check(recuperado.Contains("Oracle agotó el tiempo") && recuperado.Contains("Referencia") &&
+        recuperado.Contains("value=\"DISENADOR\"") && recuperado.Contains("value=\"Diseñador\"") &&
+        recuperado.Contains("value=\"Descripción de prueba\""),
+        "timeout preserves role fields and provides reference");
+}
+store.SimularTimeout = false;
+
+var modulos = await http.GetStringAsync("/Seguridad?seccion=modulos");
+Check(modulos.Contains("Guardar módulo") && modulos.Contains("value=\"ACTIONS\"") && !modulos.Contains("Guardar rol"),
+    "module registration uses known catalog screens");
+var guardado = await http.PostAsync("/Seguridad/GuardarVista", new FormUrlEncodedContent(new Dictionary<string, string>
+{
+    ["vista"] = "ACTIONS", ["nombre"] = "Acciones", ["activo"] = "true", ["__RequestVerificationToken"] = token
+}));
+Check(guardado.StatusCode == HttpStatusCode.Redirect && store.Vista?.Codigo == "ACTIONS" &&
+    store.AccionesVista.Contains("CREAR"), "module registration seeds supported catalog actions");
+store.Permisos.Add(new("ACTIONS", "VER"));
+Check((await http.GetAsync("/ACTIONS/Create")).StatusCode == HttpStatusCode.Forbidden, "registered catalog blocks writes without permission");
+store.Permisos.Add(new("ACTIONS", "CREAR"));
+Check((await http.GetAsync("/ACTIONS/Create")).StatusCode == HttpStatusCode.OK, "registered catalog permits authorized creation form");
+
+store.Vista = null;
+store.Permisos.Remove(new("ACTIONS", "VER"));
+store.Permisos.Remove(new("ACTIONS", "CREAR"));
+store.CatalogoInsudb = true;
+Check((await http.GetAsync("/ACTIONS")).StatusCode == HttpStatusCode.Forbidden, "global scope protects a catalog without an individual registration");
+Check(!Sidebar(await http.GetStringAsync("/Seguridad")).Contains("id=\"collapseInsudb\""), "legacy INSUDB group hidden without global read");
+store.Permisos.Add(new(SeguridadMvc.TablasInsudb, SeguridadMvc.Ver));
+Check((await http.GetAsync("/ACTIONS")).StatusCode == HttpStatusCode.OK, "global read reaches catalogs without individual registrations");
+Check(Sidebar(await http.GetStringAsync("/Seguridad")).Contains("id=\"collapseInsudb\""), "legacy INSUDB group visible with global read");
+Check((await http.GetAsync("/ACTIONS/Create")).StatusCode == HttpStatusCode.Forbidden, "global read does not allow opening the creation form");
+Check((await http.PostAsync("/ACTIONS/Create", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden,
+    "global read does not authorize a direct write");
+store.Vista = new("ACTIONS", "Acciones", false);
+Check((await http.GetAsync("/ACTIONS")).StatusCode == HttpStatusCode.Forbidden, "deactivated catalog denies global read");
+store.Vista = new("ACTIONS", "Acciones");
+store.Permisos.Add(new("ACTIONS", "CREAR"));
+Check((await http.GetAsync("/ACTIONS/Create")).StatusCode == HttpStatusCode.OK, "catalog-specific write combines with global read");
+store.Permisos.Remove(new(SeguridadMvc.TablasInsudb, SeguridadMvc.Ver));
+Check((await http.GetAsync("/ACTIONS")).StatusCode == HttpStatusCode.Forbidden, "global catalog access revoked on next request");
+
+store.Permisos.Remove(new("SEGURIDAD", "ADMINISTRAR"));
+Check((await PostAsync(token)).StatusCode == HttpStatusCode.Forbidden, "revocation takes effect on the next request");
+
+Console.WriteLine("SeguridadFlow: políticas, menú, auditoría del actor y revocación verificados.");
+await app.StopAsync();
+
+Task<HttpResponseMessage> PostAsync(string? token = null) =>
+    http.PostAsync("/Seguridad/GuardarRol", new FormUrlEncodedContent(new Dictionary<string, string>
+    {
+        ["rol"] = "DISENADOR",
+        ["nombre"] = "Diseñador",
+        ["descripcion"] = "Descripción de prueba",
+        ["activo"] = "true",
+        ["__RequestVerificationToken"] = token ?? ""
+    }));
+
+static void Check(bool passed, string scenario)
+{
+    if (!passed)
+        throw new InvalidOperationException(scenario);
+}
+
+static string Sidebar(string html) =>
+    WebUtility.HtmlDecode(html[..html.IndexOf("<h1>Seguridad</h1>", StringComparison.Ordinal)]);
+
+sealed class SoloSeguridad : IApplicationFeatureProvider<ControllerFeature>
+{
+    public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)
+    {
+        foreach (var controller in feature.Controllers.Where(t => t.AsType() != typeof(SeguridadController) &&
+            t.AsType() != typeof(WEBVisualTime.Web.Insudb.Controllers.ACTIONSController)).ToArray())
+            feature.Controllers.Remove(controller);
+    }
+}
+
+public class CatalogoSinDatos : DispatchProxy
+{
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+        targetMethod?.Name == nameof(IACTIONSService.GetListPageAsync)
+            ? Task.FromResult(new PagedResult<ACTIONSDto>([], 0, 1, 20))
+            : throw new NotSupportedException();
+}
+
+sealed class FakeFrontOffice : IFrontOfficeAuthentication
+{
+    public Task<FrontOfficeAccount?> ValidateAsync(string email, string password, CancellationToken ct) =>
+        throw new NotSupportedException();
+    public Task<FrontOfficeAccount?> GetActiveAccountAsync(int userId, CancellationToken ct) =>
+        Task.FromResult<FrontOfficeAccount?>(new(userId, "Cuenta de QA", null));
+}
+
+sealed class FakeSeguridadStore : ISeguridadStore
+{
+    public HashSet<PermisoSeguridad> Permisos { get; } = [];
+    public int? Actor { get; private set; }
+    public bool SimularTimeout { get; set; }
+    public VistaSeguridad? Vista { get; set; }
+    public bool? CatalogoInsudb { get; set; }
+    public IReadOnlyList<string> AccionesVista { get; private set; } = [];
+    private readonly MenuSeguridad[] menu =
+    [
+        new("GRUPO", null, null, "Grupo piloto", null, 10, true),
+        new("VER_PRIMAS", "GRUPO", "VER_PRIMAS", "Primas desde Oracle", null, 10, true),
+        new("REPLICAR", "GRUPO", "REPLICAR_BENEFICIOS", "Réplica desde Oracle", null, 20, true)
+    ];
+
+    public Task<IReadOnlySet<PermisoSeguridad>> PermisosAsync(int userId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<PermisoSeguridad>>(Permisos.ToHashSet());
+    public Task<IReadOnlyList<MenuSeguridad>> MenuAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<MenuSeguridad>>(menu);
+    public Task<CatalogoSeguridad> CatalogoAsync(string rol, CancellationToken ct) =>
+        Task.FromResult(new CatalogoSeguridad(
+            [new("ADMINISTRADOR", "Administrador", null, true)], Vista is null ? [] : [Vista],
+            [], new HashSet<PermisoSeguridad>(), [], menu, []));
+    public Task<bool?> EstadoVistaAsync(string vista, CancellationToken ct) =>
+        Task.FromResult(vista == SeguridadMvc.TablasInsudb ? CatalogoInsudb : Vista?.Codigo == vista ? Vista.Activo : null);
+    public Task GuardarVistaAsync(int actor, VistaSeguridad vista, IReadOnlyList<string> acciones, CancellationToken ct)
+    {
+        Actor = actor;
+        Vista = vista;
+        AccionesVista = acciones;
+        return Task.CompletedTask;
+    }
+    public Task GuardarRolAsync(int actor, RolSeguridad rol, CancellationToken ct)
+    {
+        if (SimularTimeout)
+            throw new TimeoutException();
+        Actor = actor;
+        return Task.CompletedTask;
+    }
+    public Task AsignarPermisoAsync(int actor, string rol, PermisoSeguridad permiso, bool conceder, CancellationToken ct) =>
+        throw new NotSupportedException();
+    public Task AsignarRolAsync(int actor, string rol, int userId, bool activo, CancellationToken ct) =>
+        throw new NotSupportedException();
+    public Task GuardarMenuAsync(int actor, MenuSeguridad item, CancellationToken ct) =>
+        throw new NotSupportedException();
+}

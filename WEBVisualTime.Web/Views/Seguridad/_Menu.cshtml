@@ -1,0 +1,79 @@
+@using WEBVisualTime.Web.Infrastructure
+@model WEBVisualTime.Web.Controllers.SeguridadViewModel
+@{
+    var catalogo = Model.Catalogo;
+    var item = catalogo.Menu.FirstOrDefault(x => x.Codigo == Model.Menu);
+}
+<h2 class="h5">Grupos y enlaces</h2>
+@if (Model.PuedeAdministrar)
+{
+    <form asp-action="GuardarMenu" method="post" class="row g-3 align-items-end border rounded p-3 mb-4">
+        <input type="hidden" name="rol" value="@Model.Rol" />
+        <div class="col-md-3">
+            <label for="menu-codigo" class="form-label">Código</label>
+            <input id="menu-codigo" name="menu" class="form-control" value="@item?.Codigo" maxlength="40" required readonly="@(item is not null)" />
+        </div>
+        <div class="col-md-3">
+            <label for="menu-titulo" class="form-label">Título</label>
+            <input id="menu-titulo" name="titulo" class="form-control" value="@item?.Titulo" maxlength="100" required />
+        </div>
+        <div class="col-md-3">
+            <label for="menu-padre" class="form-label">Grupo padre</label>
+            <select id="menu-padre" name="padre" class="form-select">
+                <option value="">Raíz</option>
+                @foreach (var grupo in catalogo.Menu.Where(x => x.Vista is null && x.Codigo != item?.Codigo))
+                {
+                    <option value="@grupo.Codigo" selected="@(grupo.Codigo == item?.Padre)">@grupo.Titulo</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label for="menu-vista" class="form-label">Destino</label>
+            <select id="menu-vista" name="vista" class="form-select">
+                <option value="">Grupo de opciones</option>
+                @foreach (var vista in catalogo.Vistas.Where(x => (x.Activo || x.Codigo == item?.Vista) && SeguridadMvc.Controlador(x.Codigo) is not null))
+                {
+                    <option value="@vista.Codigo" selected="@(vista.Codigo == item?.Vista)">@vista.Nombre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label for="menu-icono" class="form-label">Icono</label>
+            <input id="menu-icono" name="icono" class="form-control" value="@item?.Icono" maxlength="50" placeholder="bi-folder" />
+        </div>
+        <div class="col-md-2">
+            <label for="menu-orden" class="form-label">Orden</label>
+            <input id="menu-orden" name="orden" type="number" min="0" max="99999" class="form-control" value="@(item?.Orden ?? 10)" required />
+        </div>
+        <div class="col-md-7">
+            <label class="form-check mb-1">
+                <input class="form-check-input" type="checkbox" name="activo" value="true" checked="@(item?.Activo ?? true)" /> Activo
+            </label>
+            <button class="btn btn-primary">Guardar elemento</button>
+            @if (item is not null)
+            {
+                <a class="btn btn-outline-secondary" asp-action="Index" asp-route-seccion="menu">Nuevo elemento</a>
+            }
+        </div>
+    </form>
+}
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead><tr><th>Título</th><th>Grupo padre</th><th>Destino</th><th>Orden</th><th>Estado</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var fila in catalogo.Menu)
+        {
+            <tr>
+                <td>@fila.Titulo</td><td>@(catalogo.Menu.FirstOrDefault(x => x.Codigo == fila.Padre)?.Titulo ?? "Raíz")</td>
+                <td>@(catalogo.Vistas.FirstOrDefault(x => x.Codigo == fila.Vista)?.Nombre ?? "Grupo")</td>
+                <td>@fila.Orden</td><td>@(fila.Activo ? "Activo" : "Inactivo")</td><td>
+                @if (Model.PuedeAdministrar)
+                {
+                    <a asp-action="Index" asp-route-seccion="menu" asp-route-menu="@fila.Codigo">Editar</a>
+                }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>

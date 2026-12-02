@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
 using WEBVisualTime.Entidades.ConsultaPrimas;
 using WEBVisualTime.Web.Models;
+using WEBVisualTime.Web.Infrastructure;
 
 namespace WEBVisualTime.Web.Controllers;
 
 /// <summary>Consulta de solo lectura de las primas configuradas para un producto.</summary>
+[SeguridadPermiso(SeguridadMvc.VerPrimas, SeguridadMvc.Ver)]
 public sealed class ConsultarPrimasController(
     IConsultaPrimasStore store,
     ILogger<ConsultarPrimasController> logger) : Controller

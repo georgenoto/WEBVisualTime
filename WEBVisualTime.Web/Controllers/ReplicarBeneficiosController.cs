@@ -6,6 +6,7 @@ using WEBVisualTime.Web.Models;
 using WEBVisualTime.Web.Infrastructure;
 namespace WEBVisualTime.Web.Controllers;
 
+[SeguridadPermiso(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Ver)]
 public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, IConfiguration config, ILogger<ReplicarBeneficiosController> logger) : Controller
 {
     bool Enabled => config.GetValue<bool>("ReplicaBeneficios:Habilitado");
@@ -33,6 +34,7 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
         return View(m);
     }
     [HttpPost, ValidateAntiForgeryToken]
+    [SeguridadPermiso(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Preparar)]
     public async Task<IActionResult> Preparar(int producto, int moduloBase, int[] destinos, string? id, string? revision, CancellationToken ct)
     {
         try
@@ -53,11 +55,14 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
         catch (Exception ex) when (ex is not OperationCanceledException) { Error(ex); return RedirectToAction(nameof(Index)); }
     }
     [HttpPost, ValidateAntiForgeryToken]
+    [SeguridadPermiso(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Ejecutar)]
     public async Task<IActionResult> Accion(string id, string accion, string? revision, bool confirmar, CancellationToken ct)
     {
         try
         {
             Ensure();
+            if (config.GetValue<bool>("Seguridad:PilotoHabilitado") && accion is ("restaurar" or "reintentarRestauracion"))
+                return Forbid();
             if (accion is "ejecutar" or "restaurar" && !confirmar) throw new ArgumentException("Confirme el alcance antes de continuar.");
             await store.AccionAsync(id, accion, revision, ct);
             logger.LogInformation("Acción {Action} sobre la réplica {Id} solicitada por la cuenta {UserId}.",
@@ -74,6 +79,7 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
         catch (Exception ex) when (ex is not OperationCanceledException)
         { logger.LogError(ex, "Consulta de progreso de beneficios {Id}", id); return StatusCode(503); }
     }
+    [SeguridadPermiso(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Reporte)]
     public async Task<IActionResult> Informe(string id, CancellationToken ct)
     {
         Ensure(); var s = await store.EstadoAsync(id, ct);

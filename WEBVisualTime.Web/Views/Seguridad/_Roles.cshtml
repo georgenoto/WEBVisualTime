@@ -1,0 +1,57 @@
+@model WEBVisualTime.Web.Controllers.SeguridadViewModel
+@{
+    var rol = Model.Catalogo.Roles.FirstOrDefault(x => x.Codigo == Model.Rol && x.Codigo != "ADMINISTRADOR");
+    var formulario = Model.BorradorRol ?? rol;
+}
+<div class="row g-4">
+    <section class="col-lg-7">
+        <h2 class="h5">Roles registrados</h2>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th>Rol</th><th>Estado</th><th>Gestionar</th></tr></thead>
+                <tbody>
+                @foreach (var fila in Model.Catalogo.Roles)
+                {
+                    <tr>
+                        <td>@fila.Nombre <small class="text-muted d-block">@fila.Codigo</small></td>
+                        <td>@(fila.Activo ? "Activo" : "Inactivo")</td>
+                        <td>
+                            @if (Model.PuedeAdministrar && fila.Codigo != "ADMINISTRADOR")
+                            {
+                                <a class="me-2" asp-action="Index" asp-route-seccion="roles" asp-route-rol="@fila.Codigo">Editar</a>
+                            }
+                            <a class="me-2" asp-action="Index" asp-route-seccion="permisos" asp-route-rol="@fila.Codigo">Permisos</a>
+                            <a asp-action="Index" asp-route-seccion="usuarios" asp-route-rol="@fila.Codigo">Usuarios</a>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+    @if (Model.PuedeAdministrar)
+    {
+        <section class="col-lg-5">
+            <div class="card"><div class="card-body">
+                <h2 class="h5">@(rol is null ? "Nuevo rol" : "Editar rol")</h2>
+                <form asp-action="GuardarRol" method="post">
+                    <label class="form-label" for="rol-codigo">Código</label>
+                    <input class="form-control mb-3" id="rol-codigo" name="rol" value="@formulario?.Codigo"
+                           maxlength="40" required readonly="@(rol is not null)" />
+                    <label class="form-label" for="rol-nombre">Nombre</label>
+                    <input class="form-control mb-3" id="rol-nombre" name="nombre" value="@formulario?.Nombre" maxlength="100" required />
+                    <label class="form-label" for="rol-descripcion">Descripción</label>
+                    <input class="form-control mb-3" id="rol-descripcion" name="descripcion" value="@formulario?.Descripcion" maxlength="255" />
+                    <label class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" name="activo" value="true" checked="@(formulario?.Activo ?? true)" /> Activo
+                    </label>
+                    <button class="btn btn-primary">Guardar rol</button>
+                    @if (rol is not null)
+                    {
+                        <a class="btn btn-outline-secondary" asp-action="Index" asp-route-seccion="roles" asp-route-nuevo="true">Nuevo rol</a>
+                    }
+                </form>
+            </div></div>
+        </section>
+    }
+</div>

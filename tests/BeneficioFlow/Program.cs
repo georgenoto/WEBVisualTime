@@ -15,6 +15,7 @@ using WEBVisualTime.Web.Infrastructure;
 var builder=WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
 builder.Configuration["ReplicaBeneficios:Habilitado"]="true";
+builder.Services.AddSeguridadMvc();
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var store=new FakeStore();builder.Services.AddSingleton<IReplicaBeneficiosStore>(store);

@@ -1,0 +1,42 @@
+@model WEBVisualTime.Web.Controllers.SeguridadViewModel
+@{
+    var rol = Model.Catalogo.Roles.FirstOrDefault(x => x.Codigo == Model.Rol);
+    var editar = Model.PuedeAdministrar && rol?.Codigo != "ADMINISTRADOR";
+}
+@if (rol is null)
+{
+    <p>Seleccione un rol para consultar sus permisos.</p>
+}
+else
+{
+    <h2 class="h5">Permisos de @rol.Nombre</h2>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Módulo</th><th>Acción</th><th>Estado</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var permiso in Model.Catalogo.Acciones)
+            {
+                var concedido = Model.Catalogo.Permisos.Contains(permiso);
+                <tr>
+                    <td>@(Model.Catalogo.Vistas.FirstOrDefault(x => x.Codigo == permiso.Vista)?.Nombre ?? permiso.Vista)</td>
+                    <td>@permiso.Accion</td>
+                    <td>@(concedido ? "Concedido" : "Pendiente")</td>
+                    <td>
+                        @if (editar)
+                        {
+                            <form asp-action="Permiso" method="post">
+                                <input type="hidden" name="rol" value="@rol.Codigo" />
+                                <input type="hidden" name="vista" value="@permiso.Vista" />
+                                <input type="hidden" name="accion" value="@permiso.Accion" />
+                                <button class="btn btn-sm btn-outline-primary" name="conceder" value="@((!concedido).ToString().ToLowerInvariant())">
+                                    @(concedido ? "Revocar" : "Conceder")
+                                </button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}

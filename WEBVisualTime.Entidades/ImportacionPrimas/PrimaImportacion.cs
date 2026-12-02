@@ -41,7 +41,7 @@ public interface IPrimaImportacionStore
     Task<PrimaCatalogos> CatalogosAsync(CancellationToken ct);
     Task ConfigurarAsync(string id, PrimaPlan plan, CancellationToken ct);
     Task EncolarAsync(string id, string revision, CancellationToken ct);
-    Task ReanudarAsync(string id, CancellationToken ct);
+    Task ReanudarAsync(string id, CancellationToken ct, string? revision = null);
     Task PausarAsync(string id, CancellationToken ct);
     Task EditarAsync(string id, CancellationToken ct);
     Task<bool> ProcesarSiguienteAsync(CancellationToken ct);
