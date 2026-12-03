@@ -60,7 +60,12 @@ store.Permisos.Add(new("SEGURIDAD", "VER"));
 builder.Configuration["Seguridad:PilotoHabilitado"] = "false";
 var sinPiloto = Sidebar(await http.GetStringAsync("/Seguridad"));
 Check(sinPiloto.Contains("Grupo piloto") && sinPiloto.Contains("Primas desde Oracle") &&
-    sinPiloto.Contains("Réplica desde Oracle"), "configured menu renders before enabling pilot");
+    !sinPiloto.Contains("Réplica desde Oracle"), "replication permission is enforced with pilot off");
+var verReplica = new PermisoSeguridad(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Ver);
+store.Permisos.Add(verReplica);
+Check(Sidebar(await http.GetStringAsync("/Seguridad")).Contains("Réplica desde Oracle"),
+    "granted replication is visible with pilot off");
+store.Permisos.Remove(verReplica);
 builder.Configuration["Seguridad:PilotoHabilitado"] = "true";
 var consulta = await http.GetStringAsync("/Seguridad");
 Check(!consulta.Contains("Guardar elemento") && !consulta.Contains("Últimos cambios"), "restricted administration UI");

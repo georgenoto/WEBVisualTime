@@ -1,21 +1,36 @@
 using WEBVisualTime.Entidades.ReplicaBeneficios;
 namespace WEBVisualTime.Web.Infrastructure;
 
-public sealed class ReplicaBeneficiosWorker(IServiceScopeFactory scopes, IConfiguration config, ILogger<ReplicaBeneficiosWorker> logger) : BackgroundService
+public sealed class ReplicaBeneficiosWorker(IServiceScopeFactory scopes, ILogger<ReplicaBeneficiosWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        bool? tablasDisponibles = null;
         while (!stoppingToken.IsCancellationRequested)
         {
             var worked = false;
             try
             {
-                if (config.GetValue<bool>("ReplicaBeneficios:Habilitado"))
-                { using var scope = scopes.CreateScope(); worked = await scope.ServiceProvider.GetRequiredService<IReplicaBeneficiosStore>().ProcesarAsync(stoppingToken); }
+                using var scope = scopes.CreateScope();
+                var store = scope.ServiceProvider.GetRequiredService<IReplicaBeneficiosStore>();
+                if (tablasDisponibles != true)
+                {
+                    var disponibles = await store.TablasDisponiblesAsync(stoppingToken);
+                    if (!disponibles && tablasDisponibles is null)
+                        logger.LogWarning("La cola de beneficios está en espera de las tablas de control de Oracle.");
+                    tablasDisponibles = disponibles;
+                }
+                if (tablasDisponibles == true)
+                    worked = await store.ProcesarAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception ex) { logger.LogError(ex, "No se pudo procesar la réplica de beneficios; se volverá a consultar el estado persistente."); }
-            try { await Task.Delay(worked ? 100 : 5000, stoppingToken); } catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                tablasDisponibles = null;
+                logger.LogError(ex, "No se pudo procesar la réplica de beneficios. Se volverá a consultar el estado persistente.");
+            }
+            var espera = tablasDisponibles != true ? 60000 : worked ? 100 : 5000;
+            try { await Task.Delay(espera, stoppingToken); } catch (OperationCanceledException) { break; }
         }
     }
 }

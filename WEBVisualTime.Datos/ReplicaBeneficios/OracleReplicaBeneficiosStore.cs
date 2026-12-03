@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Oracle.ManagedDataAccess.Client;
 using WEBVisualTime.Entidades.ReplicaBeneficios;
@@ -8,12 +8,34 @@ using static WEBVisualTime.Datos.ReplicaBeneficios.BeneficioSql;
 
 namespace WEBVisualTime.Datos.ReplicaBeneficios;
 
-public sealed class OracleReplicaBeneficiosStore(AppDbContext db, ILogger<OracleReplicaBeneficiosStore> logger) : IReplicaBeneficiosStore
+public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, ILogger<OracleReplicaBeneficiosStore> logger) : IReplicaBeneficiosStore
 {
     async Task<OracleConnection> Open(CancellationToken ct)
     {
-        var c = new OracleConnection(db.Database.GetConnectionString());
+        var c = new OracleConnection(configuration.GetConnectionString("DefaultConnection"));
         try { await c.OpenAsync(ct); return c; } catch { c.Dispose(); throw; }
+    }
+    public async Task<bool> TablasDisponiblesAsync(CancellationToken ct)
+    {
+        using var c = await Open(ct);
+        using var cmd = Cmd(c, $"""
+            SELECT 1 FROM {Jobs}
+            CROSS JOIN {Dest}
+            CROSS JOIN {Snapshot}
+            CROSS JOIN {Stage}
+            CROSS JOIN INSUDB.NSB_TEMP_BEN_EVENTO
+            WHERE 1 = 0
+            """);
+        cmd.CommandTimeout = 10;
+        try
+        {
+            using var reader = await cmd.ExecuteReaderAsync(ct);
+            return true;
+        }
+        catch (OracleException ex) when (ex.Number is 942 or 1031)
+        {
+            return false;
+        }
     }
     static OracleCommand Cmd(OracleConnection c, string sql, params (string, object?)[] args)
     {

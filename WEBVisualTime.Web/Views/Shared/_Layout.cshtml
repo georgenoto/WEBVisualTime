@@ -28,7 +28,11 @@
                 {
                     <a class="nav-link text-white py-2" asp-controller="CargarPrimas" asp-action="Index"><i class="bi bi-upload"></i> Cargar Primas Por Producto</a>
                     <a class="nav-link text-white py-2" asp-controller="ConsultarPrimas" asp-action="Index"><i class="bi bi-search"></i> Ver Primas Por Producto</a>
-                    <a class="nav-link text-white py-2" asp-controller="ReplicarBeneficios" asp-action="Index"><i class="bi bi-copy"></i> Replicar Tabla de Beneficios</a>
+                    if (await Seguridad.PermiteAsync(User, new(WEBVisualTime.Web.Infrastructure.SeguridadMvc.ReplicarBeneficios,
+                        WEBVisualTime.Web.Infrastructure.SeguridadMvc.Ver), Context.RequestAborted))
+                    {
+                        <a class="nav-link text-white py-2" asp-controller="ReplicarBeneficios" asp-action="Index"><i class="bi bi-copy"></i> Replicar Tabla de Beneficios</a>
+                    }
                 }
                 @await Html.PartialAsync("_MenuSeguridad", await Seguridad.MenuAsync(User, Context.RequestAborted))
             }

@@ -17,6 +17,7 @@ public sealed record BeneficioEstado(string Id, string Estado, BeneficioPlan Pla
     long Preparados, long Eliminados, string? Error, string Revision, List<BeneficioDestino> Destinos);
 public interface IReplicaBeneficiosStore
 {
+    Task<bool> TablasDisponiblesAsync(CancellationToken ct);
     Task<List<BeneficioOpcion>> ProductosAsync(CancellationToken ct);
     Task<List<BeneficioOpcion>> ModulosAsync(int producto, CancellationToken ct);
     Task<List<BeneficioResumen>> RecientesAsync(CancellationToken ct);

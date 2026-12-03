@@ -16,6 +16,7 @@ var builder=WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
 builder.Configuration["CargaPrimas:Habilitado"]="true";
 builder.Services.AddSeguridadMvc();
+builder.Services.AddSingleton(DispatchProxy.Create<WEBVisualTime.Entidades.Seguridad.ISeguridadStore, SeguridadDePrueba>());
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var store=new FakeStore();builder.Services.AddSingleton<IPrimaImportacionStore>(store);builder.Services.AddSingleton<PrimaExcelReader>();
@@ -40,7 +41,7 @@ async Task<string> Post(string action,string token,params(string Name,string Val
  var data=values.Select(v=>new KeyValuePair<string,string>(v.Name,v.Value)).Append(new("__RequestVerificationToken",token));
  var r=await http.PostAsync("/CargarPrimas/"+action,new FormUrlEncodedContent(data));Check(r.StatusCode==HttpStatusCode.OK,$"POST {action}: {r.StatusCode}");return await r.Content.ReadAsStringAsync();
 }
-var html=await Get("/CargarPrimas");Check(html.Contains("Cargar Primas Por Producto")&&html.Contains("/CargarPrimas")&&html.Contains("Replicar Tabla de Beneficios"),"Authenticated menu and module without operation grants");
+var html=await Get("/CargarPrimas");Check(html.Contains("Cargar Primas Por Producto")&&html.Contains("/CargarPrimas")&&!html.Contains("Replicar Tabla de Beneficios"),"Legacy menu hides replication without permission");
 Check(!string.IsNullOrEmpty(Token(html)),"Antiforgery generated");
 var denied=await http.PostAsync("/CargarPrimas/Ejecutar",new FormUrlEncodedContent(new Dictionary<string,string>{{"id",FakeStore.Id}}));Check(denied.StatusCode==HttpStatusCode.BadRequest,"Mutation without antiforgery denied");
 html=await Get("/CargarPrimas/Seleccionar/"+FakeStore.Id);Check(html.Contains("Seleccionar roles")&&html.Contains("Seleccionar regionales")&&!html.Contains("name=\"usuario\""),"Selection uses the authenticated user");

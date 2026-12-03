@@ -70,9 +70,11 @@ El catálogo de vistas y acciones del piloto se carga con el script inicial. Par
 
 La conexión usa `ConnectionStrings__DefaultConnection` de forma predeterminada. Configure `ConnectionStrings__Seguridad` si se utiliza una cuenta Oracle separada. Esa cuenta requiere acceso a las tablas `NSB_SEG_` y lectura sobre `FRONTOFFICE.USERMEMBER` para mostrar usuarios asignados y comprobar que quede un administrador habilitado.
 
-El menú configurado en Oracle se muestra al habilitar la administración. Con `Seguridad__PilotoHabilitado=false`, se pueden ver los grupos y enlaces activos de negocio durante la configuración. El enlace **Seguridad** conserva la comprobación de su permiso específico.
+El menú configurado en Oracle se muestra al habilitar la administración. Con `Seguridad__PilotoHabilitado=false`, los enlaces activos de **Cargar Primas** y **Ver Primas** están disponibles durante la configuración. Los enlaces **Seguridad** y **Replicar Tabla de Beneficios** requieren su permiso `VER`.
 
-Con la matriz revisada y los roles asignados, activar `Seguridad__PilotoHabilitado=true` para aplicar los permisos al menú de negocio y a las solicitudes de Cargar Primas, Ver Primas, Replicar Tabla de Beneficios y los catálogos registrados en **Módulos**. Ambas opciones de activación están deshabilitadas de manera predeterminada. La consulta de permisos se realiza por solicitud, por lo que una revocación se aplica en la siguiente solicitud de la sesión.
+Con la matriz revisada y los roles asignados, activar `Seguridad__PilotoHabilitado=true` para aplicar los permisos a **Cargar Primas**, **Ver Primas** y los catálogos registrados en **Módulos**. Las opciones de administración y piloto están deshabilitadas de manera predeterminada. La consulta de permisos se realiza por solicitud, por lo que una revocación se aplica en la siguiente solicitud de la sesión.
+
+La réplica aplica sus permisos en todo momento. `VER` habilita el enlace, el historial, el detalle y el progreso. `PREPARAR` habilita crear y editar la revisión. `EJECUTAR` habilita confirmar la réplica y gestionar el avance. `REPORTE` habilita la descarga del informe. Las tablas de control deben estar accesibles en Oracle para que la pantalla y el proceso de cola puedan operar.
 
 ### Rol Tablas_Insudb
 

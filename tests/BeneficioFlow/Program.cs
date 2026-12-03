@@ -1,12 +1,14 @@
 using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using WEBVisualTime.Entidades.ReplicaBeneficios;
+using WEBVisualTime.Entidades.Seguridad;
 using WEBVisualTime.Servicios.Autenticacion;
 
 using WEBVisualTime.Web.Controllers;
@@ -14,14 +16,24 @@ using WEBVisualTime.Web.Infrastructure;
 
 var builder=WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
-builder.Configuration["ReplicaBeneficios:Habilitado"]="true";
 builder.Services.AddSeguridadMvc();
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options => options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = 403;
+        return Task.CompletedTask;
+    });
+var permisos = DispatchProxy.Create<ISeguridadStore, SeguridadDePrueba>();
+builder.Services.AddSingleton(permisos);
+var concesiones = ((SeguridadDePrueba)permisos).Permisos;
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var store=new FakeStore();builder.Services.AddSingleton<IReplicaBeneficiosStore>(store);
+builder.Services.AddHostedService<ReplicaBeneficiosWorker>();
 builder.Services.AddControllersWithViews().AddApplicationPart(typeof(ReplicarBeneficiosController).Assembly).ConfigureApplicationPartManager(m=>m.FeatureProviders.Add(new OnlyBeneficios()));
 await using var app=builder.Build();
 app.UseRouting();
+app.UseAuthentication();
 app.Use((context, next) =>
 {
     context.User = VisualTimeAccess.CreatePrincipal(new FrontOfficeAccount(123, "Cuenta de QA", 7));
@@ -41,8 +53,40 @@ async Task<string> Post(string action,string token,params(string Name,string Val
  var r=await http.PostAsync("/ReplicarBeneficios/"+action,new FormUrlEncodedContent(data));Check(r.StatusCode==HttpStatusCode.OK,$"POST {action}: {r.StatusCode}");return await r.Content.ReadAsStringAsync();
 }
 
+var leer = new PermisoSeguridad(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Ver);
+var preparar = new PermisoSeguridad(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Preparar);
+var ejecutar = new PermisoSeguridad(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Ejecutar);
+var reporte = new PermisoSeguridad(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Reporte);
+const string ruta = "/ReplicarBeneficios";
+var detalle = ruta + "/Operacion/" + FakeStore.Id;
+var estado = ruta + "/Estado/" + FakeStore.Id;
+var informe = ruta + "/Informe/" + FakeStore.Id;
+await store.ColaConsultada.Task.WaitAsync(TimeSpan.FromSeconds(10));
+Check(store.ColaConsultada.Task.IsCompletedSuccessfully, "Worker checks persistent queue without a feature flag");
+Check((await http.GetAsync(ruta)).StatusCode == HttpStatusCode.Forbidden, "Index requires VER even with pilot off");
+Check((await http.GetAsync(detalle)).StatusCode == HttpStatusCode.Forbidden, "Detail requires VER");
+Check((await http.GetAsync(estado)).StatusCode == HttpStatusCode.Forbidden, "Progress requires VER");
+concesiones.Add(leer);
+var consulta = await Get(ruta + "?producto=2");
+Check(consulta.Contains("Replicar Tabla de Beneficios") && consulta.Contains("Operaciones recientes") &&
+    !consulta.Contains("Consultar módulos") && !consulta.Contains("Preparar revisión"), "VER grants menu and history");
+var consultaDetalle = await Get(detalle);
+Check(!consultaDetalle.Contains("Ejecutar réplica") && !consultaDetalle.Contains("Volver y modificar selección") &&
+    !consultaDetalle.Contains("Descargar informe"), "VER hides protected actions");
+await Get(estado);
+Check((await http.PostAsync(ruta + "/Preparar", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden,
+    "Preparation POST requires PREPARAR");
+Check((await http.PostAsync(ruta + "/Accion", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden,
+    "Execution POST requires EJECUTAR");
+Check((await http.GetAsync(informe)).StatusCode == HttpStatusCode.Forbidden, "Report requires REPORTE");
+concesiones.UnionWith([preparar, ejecutar, reporte]);
+store.TablasDisponibles = false;
+var indisponible = await http.GetAsync(ruta);
+Check(indisponible.StatusCode == HttpStatusCode.ServiceUnavailable &&
+    WebUtility.HtmlDecode(await indisponible.Content.ReadAsStringAsync()).Contains("tablas de control"),
+    "Missing tables are reported separately from authorization");
+store.TablasDisponibles = true;
 var html=await Get("/ReplicarBeneficios?producto=2");
-Check(html.Contains("Cargar Primas Por Producto")&&html.Contains("Replicar Tabla de Beneficios"),"Authenticated menu without operation grants");
 Check(!html.Contains("name=\"usuario\""),"Preparation uses the authenticated user");
 Check(html.Contains("Salud &lt;especial&gt;")&&html.Contains("11/11/2026 09:20:00")&&html.Contains("11/11/2026 09:25:00"),"History displays encoded product and creation/execution dates");
 Check(html.Contains("Ver detalle")&&html.Contains("Destinos")&&html.Contains("Estado"),"Descriptive history");
@@ -50,6 +94,17 @@ var denied=await http.PostAsync("/ReplicarBeneficios/Preparar",new FormUrlEncode
 Check(denied.StatusCode==HttpStatusCode.BadRequest,"CSRF blocks preparation without token");
 html=await Get("/ReplicarBeneficios/Operacion/"+FakeStore.Id);
 Check(html.Contains("Volver y modificar selección"),"Review has back link");
+Check(html.Contains("Ejecutar réplica") && html.Contains("Descargar informe"), "Granted actions are visible in detail");
+Check((await http.GetAsync(informe)).Content.Headers.ContentType?.MediaType == "application/json", "Permission grants report download");
+concesiones.Remove(reporte);
+Check((await http.GetAsync(informe)).StatusCode == HttpStatusCode.Forbidden, "Revocation applies in the same session");
+concesiones.Add(reporte);
+var restaurar = new FormUrlEncodedContent(new Dictionary<string,string>
+{
+    ["__RequestVerificationToken"] = Token(html), ["id"] = FakeStore.Id, ["accion"] = "restaurar", ["confirmar"] = "true"
+});
+Check((await http.PostAsync(ruta + "/Accion", restaurar)).StatusCode == HttpStatusCode.Forbidden,
+    "Execution permission does not authorize restoration");
 html=await Get("/ReplicarBeneficios?id="+FakeStore.Id);
 Check(Regex.IsMatch(html,"value=\"10\"[^>]*checked"),"Selected destination preserved when returning");
 Check(Regex.IsMatch(html,"value=\"5\"[^>]*selected"),"Base preserved when returning");
@@ -83,6 +138,9 @@ public sealed class OnlyBeneficios:IApplicationFeatureProvider<ControllerFeature
 public sealed class FakeStore:IReplicaBeneficiosStore
 {
  public const string Id="11111111111111111111111111111111";
+ public bool TablasDisponibles = true;
+ public TaskCompletionSource ColaConsultada { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+ public Task<bool> TablasDisponiblesAsync(CancellationToken ct) => Task.FromResult(TablasDisponibles);
  public string State="REVISADO",Revision="revision1"; public BeneficioPlan Plan=new(5,2,5,[10],1);
  public Task<List<BeneficioOpcion>> ProductosAsync(CancellationToken ct)=>Task.FromResult(new List<BeneficioOpcion>{new(2,"Salud <especial>")});
  public Task<List<BeneficioOpcion>> ModulosAsync(int p,CancellationToken ct)=>Task.FromResult(new List<BeneficioOpcion>{new(5,"Base"),new(10,"A"),new(15,"B")});
@@ -93,5 +151,9 @@ public sealed class FakeStore:IReplicaBeneficiosStore
  public Task<BeneficioEstado> EstadoAsync(string id,CancellationToken ct)=>Task.FromResult(new BeneficioEstado(Id,State,Plan,10,Plan.Destinos.Length*10,0,0,null,Revision,Plan.Destinos.Select(d=>new BeneficioDestino(d,2)).ToList()));
  public Task AccionAsync(string id,string accion,string? rev,CancellationToken ct)
  {if(accion=="ejecutar"&&State=="REVISADO"&&rev==Revision)State="EN_COLA";else throw new ArgumentException("Revisión inválida");return Task.CompletedTask;}
- public Task<bool> ProcesarAsync(CancellationToken ct)=>Task.FromResult(false);
+ public Task<bool> ProcesarAsync(CancellationToken ct)
+ {
+  ColaConsultada.TrySetResult();
+  return Task.FromResult(false);
+ }
 }

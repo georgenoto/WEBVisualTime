@@ -120,8 +120,10 @@ public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStor
     {
         if (usuario.Identity?.IsAuthenticated != true)
             return false;
-        if (permiso.Vista == SeguridadMvc.Seguridad ? !AdministracionHabilitada : !PilotoHabilitado)
-            return permiso.Vista != SeguridadMvc.Seguridad;
+        if (permiso.Vista == SeguridadMvc.Seguridad && !AdministracionHabilitada)
+            return false;
+        if (permiso.Vista is not (SeguridadMvc.Seguridad or SeguridadMvc.ReplicarBeneficios) && !PilotoHabilitado)
+            return true;
 
         return SeguridadMvc.UsuarioId(usuario) is int id &&
             (await PermisosAsync(id, ct)).Contains(permiso);
@@ -154,7 +156,7 @@ public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStor
                     if (item.Vista is { } vista)
                     {
                         var habilitada = vista != SeguridadMvc.Seguridad || AdministracionHabilitada;
-                        var requierePermiso = vista == SeguridadMvc.Seguridad || PilotoHabilitado;
+                        var requierePermiso = vista is SeguridadMvc.Seguridad or SeguridadMvc.ReplicarBeneficios || PilotoHabilitado;
                         if (habilitada && SeguridadMvc.Controlador(vista) is { } controlador &&
                             (!requierePermiso || PuedeVer(concedidos, vista)))
                             resultado.Add(new(item, controlador, []));
