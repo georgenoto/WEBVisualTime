@@ -3,7 +3,8 @@
 @{
     var seleccionado = Model.Catalogo.Vistas.FirstOrDefault(x => x.Codigo == Model.Vista);
     var registrados = Model.Catalogo.Vistas.Select(x => x.Codigo).ToHashSet();
-    var disponibles = SeguridadMvc.CatalogosDisponibles.Where(codigo => !registrados.Contains(codigo)).ToArray();
+    var disponibles = SeguridadMvc.CatalogosDisponibles.Append(SeguridadMvc.CargaCondiciones)
+        .Where(codigo => !registrados.Contains(codigo)).Order(StringComparer.Ordinal).ToArray();
 }
 <div class="row g-4">
     <section class="col-lg-7">

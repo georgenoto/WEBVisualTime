@@ -18,6 +18,7 @@
         {
             ["ramo"] = Model.Ramo,
             ["producto"] = Model.Producto,
+            ["regional"] = Model.Regional,
             ["nrole"] = Model.NRole,
             ["nmodulec"] = Model.NModulec,
             ["ncover"] = Model.NCover,
@@ -62,6 +63,16 @@
                 @foreach (var op in catalogos?.Productos ?? [])
                 {
                     <option value="@op.Codigo" selected="@(op.Codigo == Model.Producto ? "selected" : null)">@op.Codigo — @op.Nombre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label for="regional" class="form-label">REGIONAL</label>
+            <select id="regional" name="regional" class="form-select">
+                <option value="" selected="@(Model.Regional is null ? "selected" : null)">Todas</option>
+                @foreach (var op in catalogos?.Regionales ?? [])
+                {
+                    <option value="@op.Codigo" selected="@(op.Codigo == Model.Regional ? "selected" : null)">@op.Codigo — @op.Nombre</option>
                 }
             </select>
         </div>
@@ -143,6 +154,7 @@
     <form method="get" class="mb-3" role="radiogroup" aria-label="Tipo de prima">
         <input type="hidden" name="ramo" value="@Model.Ramo" />
         <input type="hidden" name="producto" value="@Model.Producto" />
+        <input type="hidden" name="regional" value="@Model.Regional" />
         <input type="hidden" name="nrole" value="@Model.NRole" />
         <input type="hidden" name="nmodulec" value="@Model.NModulec" />
         <input type="hidden" name="ncover" value="@Model.NCover" />

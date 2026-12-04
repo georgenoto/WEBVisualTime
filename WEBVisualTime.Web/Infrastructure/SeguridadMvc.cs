@@ -16,6 +16,7 @@ public static class SeguridadMvc
     public const string CargarPrimas = "CARGAR_PRIMAS";
     public const string VerPrimas = "VER_PRIMAS";
     public const string ReplicarBeneficios = "REPLICAR_BENEFICIOS";
+    public const string CargaCondiciones = "CARGA_CONDICIONES";
     public const string TablasInsudb = "TABLAS_INSUDB";
     public const string Ver = "VER";
     public const string Preparar = "PREPARAR";
@@ -35,7 +36,8 @@ public static class SeguridadMvc
         [Seguridad] = "Seguridad",
         [CargarPrimas] = "CargarPrimas",
         [VerPrimas] = "ConsultarPrimas",
-        [ReplicarBeneficios] = "ReplicarBeneficios"
+        [ReplicarBeneficios] = "ReplicarBeneficios",
+        [CargaCondiciones] = "CargaCondiciones"
     };
 
     private static readonly Dictionary<string, string> Catalogos = typeof(SeguridadMvc).Assembly.GetTypes()
@@ -79,6 +81,7 @@ public static class SeguridadMvc
             Registrar(CargarPrimas, Ver, Preparar, Ejecutar, Reporte, EliminarPrimas);
             Registrar(VerPrimas, Ver);
             Registrar(ReplicarBeneficios, Ver, Preparar, Ejecutar, Reporte);
+            Registrar(CargaCondiciones, Ver, Preparar, Ejecutar, Reporte);
 
             void Registrar(string vista, params string[] acciones)
             {
@@ -122,7 +125,9 @@ public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStor
             return false;
         if (permiso.Vista == SeguridadMvc.Seguridad && !AdministracionHabilitada)
             return false;
-        if (permiso.Vista is not (SeguridadMvc.Seguridad or SeguridadMvc.ReplicarBeneficios) && !PilotoHabilitado)
+        if (permiso.Vista == SeguridadMvc.CargaCondiciones && !configuration.GetValue<bool>("CargaCondiciones:Habilitada"))
+            return false;
+        if (permiso.Vista is not (SeguridadMvc.Seguridad or SeguridadMvc.ReplicarBeneficios or SeguridadMvc.CargaCondiciones) && !PilotoHabilitado)
             return true;
 
         return SeguridadMvc.UsuarioId(usuario) is int id &&
@@ -155,8 +160,9 @@ public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStor
                         continue;
                     if (item.Vista is { } vista)
                     {
-                        var habilitada = vista != SeguridadMvc.Seguridad || AdministracionHabilitada;
-                        var requierePermiso = vista is SeguridadMvc.Seguridad or SeguridadMvc.ReplicarBeneficios || PilotoHabilitado;
+                        var habilitada = (vista != SeguridadMvc.Seguridad || AdministracionHabilitada) &&
+                            (vista != SeguridadMvc.CargaCondiciones || configuration.GetValue<bool>("CargaCondiciones:Habilitada"));
+                        var requierePermiso = vista is SeguridadMvc.Seguridad or SeguridadMvc.ReplicarBeneficios or SeguridadMvc.CargaCondiciones || PilotoHabilitado;
                         if (habilitada && SeguridadMvc.Controlador(vista) is { } controlador &&
                             (!requierePermiso || PuedeVer(concedidos, vista)))
                             resultado.Add(new(item, controlador, []));

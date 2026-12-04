@@ -6,6 +6,7 @@ public sealed class ConsultaPrimasViewModel
 {
     public int? Ramo { get; set; }
     public int? Producto { get; set; }
+    public int? Regional { get; set; }
     public int? NRole { get; set; }
     public int? NModulec { get; set; }
     public int? NCover { get; set; }

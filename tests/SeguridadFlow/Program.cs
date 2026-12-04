@@ -108,6 +108,14 @@ var guardado = await http.PostAsync("/Seguridad/GuardarVista", new FormUrlEncode
 }));
 Check(guardado.StatusCode == HttpStatusCode.Redirect && store.Vista?.Codigo == "ACTIONS" &&
     store.AccionesVista.Contains("CREAR"), "module registration seeds supported catalog actions");
+Check(modulos.Contains("value=\"CARGA_CONDICIONES\""), "conditions module can be registered from the UI");
+using var condicionesGuardadas = await http.PostAsync("/Seguridad/GuardarVista", new FormUrlEncodedContent(new Dictionary<string, string>
+{
+    ["vista"] = "CARGA_CONDICIONES", ["nombre"] = "Carga Condiciones Particulares", ["activo"] = "true", ["__RequestVerificationToken"] = token
+}));
+Check(condicionesGuardadas.StatusCode == HttpStatusCode.Redirect && store.Vista?.Codigo == "CARGA_CONDICIONES" &&
+    store.AccionesVista.ToHashSet().SetEquals(["VER", "PREPARAR", "EJECUTAR", "REPORTE"]), "conditions module seeds all required actions");
+store.Vista = new("ACTIONS", "Acciones");
 store.Permisos.Add(new("ACTIONS", "VER"));
 Check((await http.GetAsync("/ACTIONS/Create")).StatusCode == HttpStatusCode.Forbidden, "registered catalog blocks writes without permission");
 store.Permisos.Add(new("ACTIONS", "CREAR"));

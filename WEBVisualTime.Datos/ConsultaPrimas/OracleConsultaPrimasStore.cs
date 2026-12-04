@@ -11,7 +11,50 @@ namespace WEBVisualTime.Datos.ConsultaPrimas;
 /// </summary>
 public sealed class OracleConsultaPrimasStore(AppDbContext db) : IConsultaPrimasStore
 {
-    const string Select = """
+    const string Orden = """
+        THP.DEFFECDATE DESC, THP.NOFFICE, THP.NMODULEC, THP.NCOVER, THP.NROLE,
+        THP.NGEOGRAPHAREA, THP.NATTENSYSTEM, THP.NCAPITAL_INIT, THP.NCAPITAL_END,
+        THP.NCURRENCY, THP.NAGE_INIT, THP.NAGE_END
+        """;
+
+    const string Filtros = """
+        WHERE THP.NBRANCH = :ramo
+          AND THP.NPRODUCT = :producto
+          AND (:regional IS NULL OR THP.NOFFICE = :regional)
+          AND (:nrole IS NULL OR THP.NROLE = :nrole)
+          AND (:nmodulec IS NULL OR THP.NMODULEC = :nmodulec)
+          AND (:ncover IS NULL OR THP.NCOVER = :ncover)
+          AND (:ngeographarea IS NULL OR THP.NGEOGRAPHAREA = :ngeographarea)
+          AND (:nattensystem IS NULL OR THP.NATTENSYSTEM = :nattensystem)
+          AND (:nageinit IS NULL OR THP.NAGE_INIT = :nageinit)
+          AND (:nageend IS NULL OR THP.NAGE_END = :nageend)
+          AND ((:tipo = 'NUEVA' AND THP.NPOLICY_YEAR_INIT = 1 AND THP.NPOLICY_YEAR_END = 1)
+            OR (:tipo = 'RENOVADA' AND THP.NPOLICY_YEAR_INIT = 2 AND THP.NPOLICY_YEAR_END = 99))
+        """;
+
+    // El conteo y la página se obtienen de la misma consulta antes de unir las descripciones.
+    const string TarifasPaginadas = $"""
+        WITH NUMERADAS AS (
+            SELECT THP.*, COUNT(*) OVER () TOTAL_FILAS,
+                   ROW_NUMBER() OVER (ORDER BY {Orden}) NUM_FILA
+              FROM INSUDB.TAR_HEALT_PREM THP
+              {Filtros}
+        ), TARIFAS AS (
+            SELECT *
+              FROM NUMERADAS
+             WHERE CEIL(NUM_FILA / :tamano) = LEAST(:pagina, CEIL(TOTAL_FILAS / :tamano))
+        )
+        """;
+
+    const string TodasLasTarifas = $"""
+        WITH TARIFAS AS (
+            SELECT THP.*, 0 TOTAL_FILAS
+              FROM INSUDB.TAR_HEALT_PREM THP
+              {Filtros}
+        )
+        """;
+
+    const string Select = $"""
         SELECT THP.NBRANCH RAMO,
                TRIM(RAM.SDESCRIPT) RAMO_DESC,
                THP.NPRODUCT PRODUCTO,
@@ -40,10 +83,11 @@ public sealed class OracleConsultaPrimasStore(AppDbContext db) : IConsultaPrimas
                THP.NAMOUNTF PRIMA_F,
                THP.NAMOUNTM PRIMA_M,
                THP.NUSERCODE USUARIO,
+               THP.TOTAL_FILAS,
                CASE WHEN THP.NPOLICY_YEAR_INIT = 1 AND THP.NPOLICY_YEAR_END = 1 THEN 'NUEVA'
                     WHEN THP.NPOLICY_YEAR_INIT = 2 AND THP.NPOLICY_YEAR_END = 99 THEN 'RENOVADA'
                     ELSE 'OTRA' END TIPO
-        FROM INSUDB.TAR_HEALT_PREM THP
+        FROM TARIFAS THP
         LEFT JOIN (SELECT NBRANCH, MAX(TRIM(SDESCRIPT)) SDESCRIPT FROM INSUDB.TABLE10 GROUP BY NBRANCH) RAM
                ON RAM.NBRANCH = THP.NBRANCH
         LEFT JOIN (SELECT NBRANCH, NPRODUCT, MAX(TRIM(SDESCRIPT)) SDESCRIPT FROM INSUDB.PRODMASTER GROUP BY NBRANCH, NPRODUCT) PROD
@@ -65,18 +109,7 @@ public sealed class OracleConsultaPrimasStore(AppDbContext db) : IConsultaPrimas
                ON ATE.NATTENSYSTEM = THP.NATTENSYSTEM
         LEFT JOIN (SELECT NOFFICE, MAX(TRIM(SDESCRIPT)) SDESCRIPT FROM INSUDB.TABLE9 GROUP BY NOFFICE) REG
                ON REG.NOFFICE = THP.NOFFICE
-        WHERE THP.NBRANCH = :ramo
-          AND THP.NPRODUCT = :producto
-          AND (:nrole IS NULL OR THP.NROLE = :nrole)
-          AND (:nmodulec IS NULL OR THP.NMODULEC = :nmodulec)
-          AND (:ncover IS NULL OR THP.NCOVER = :ncover)
-          AND (:ngeographarea IS NULL OR THP.NGEOGRAPHAREA = :ngeographarea)
-          AND (:nattensystem IS NULL OR THP.NATTENSYSTEM = :nattensystem)
-          AND (:nageinit IS NULL OR THP.NAGE_INIT = :nageinit)
-          AND (:nageend IS NULL OR THP.NAGE_END = :nageend)
-          AND ((:tipo = 'NUEVA' AND THP.NPOLICY_YEAR_INIT = 1 AND THP.NPOLICY_YEAR_END = 1)
-            OR (:tipo = 'RENOVADA' AND THP.NPOLICY_YEAR_INIT = 2 AND THP.NPOLICY_YEAR_END = 99))
-        ORDER BY THP.DEFFECDATE DESC, THP.NOFFICE, THP.NMODULEC, THP.NCOVER, THP.NROLE
+        ORDER BY {Orden}
         """;
 
     async Task<OracleConnection> Open(CancellationToken ct)
@@ -98,7 +131,7 @@ public sealed class OracleConsultaPrimasStore(AppDbContext db) : IConsultaPrimas
                 string => OracleDbType.Varchar2,
                 DateTime => OracleDbType.Date,
                 decimal => OracleDbType.Decimal,
-                int or long => OracleDbType.Int64,
+                int or long or null => OracleDbType.Int64,
                 _ => OracleDbType.Varchar2
             });
             p.Value = value ?? DBNull.Value;
@@ -125,9 +158,12 @@ public sealed class OracleConsultaPrimasStore(AppDbContext db) : IConsultaPrimas
         }
 
         var ramas = await Read("SELECT NBRANCH, MAX(TRIM(SDESCRIPT)) FROM INSUDB.TABLE10 GROUP BY NBRANCH ORDER BY NBRANCH");
+        ramo ??= (ramas.Find(x => x.Codigo == 5) ?? ramas.FirstOrDefault())?.Codigo;
         var productos = ramo is null
             ? []
             : await Read("SELECT NPRODUCT, MAX(TRIM(SDESCRIPT)) FROM INSUDB.PRODMASTER WHERE NBRANCH=:ramo GROUP BY NPRODUCT ORDER BY NPRODUCT", ("ramo", ramo));
+        producto ??= productos.FirstOrDefault()?.Codigo;
+        var regionales = await Read("SELECT NOFFICE, MAX(TRIM(SDESCRIPT)) FROM INSUDB.TABLE9 GROUP BY NOFFICE ORDER BY NOFFICE");
         var roles = await Read("SELECT NROLE, MAX(TRIM(SDESCRIPT)) FROM INSUDB.TABLE12 GROUP BY NROLE ORDER BY NROLE");
         var modulos = ramo is int r && producto is int p
             ? await Read("""
@@ -152,23 +188,36 @@ public sealed class OracleConsultaPrimasStore(AppDbContext db) : IConsultaPrimas
         var ambitos = await Read("SELECT NGEOGRAPHAREA, MAX(TRIM(SDESCRIPT)) FROM INSUDB.TABLE9214 GROUP BY NGEOGRAPHAREA ORDER BY NGEOGRAPHAREA");
         var sistemas = await Read("SELECT NATTENSYSTEM, MAX(TRIM(SDESCRIPT)) FROM INSUDB.TABLE9215 GROUP BY NATTENSYSTEM ORDER BY NATTENSYSTEM");
 
-        return new(ramas, productos, roles, modulos, coberturas, ambitos, sistemas);
+        return new(ramo, producto, ramas, productos, regionales, roles, modulos, coberturas, ambitos, sistemas);
     }
 
-    public async Task<List<FilaPrimaConsulta>> ConsultarAsync(ConsultaPrimasFiltro filtro, CancellationToken ct)
+    public async Task<PaginaPrimasConsulta> ConsultarAsync(
+        ConsultaPrimasFiltro filtro, int pagina, int tamanoPagina, CancellationToken ct)
     {
+        var paginado = tamanoPagina > 0;
+        var sql = (paginado ? TarifasPaginadas : TodasLasTarifas) + "\n" + Select;
         using var c = await Open(ct);
-        using var cmd = Command(c, Select,
+        using var cmd = Command(c, sql,
             ("ramo", filtro.Ramo), ("producto", filtro.Producto),
+            ("regional", filtro.Regional),
             ("nrole", filtro.NRole), ("nmodulec", filtro.NModulec),
             ("ncover", filtro.NCover), ("ngeographarea", filtro.NGeographarea),
             ("nattensystem", filtro.NAttensystem),
             ("nageinit", filtro.NAgeInit), ("nageend", filtro.NAgeEnd),
             ("tipo", filtro.Tipo));
+        if (paginado)
+        {
+            cmd.Parameters.Add("pagina", OracleDbType.Int32).Value = pagina;
+            cmd.Parameters.Add("tamano", OracleDbType.Int32).Value = tamanoPagina;
+        }
         using var r = await cmd.ExecuteReaderAsync(ct);
         var filas = new List<FilaPrimaConsulta>();
+        var total = 0;
         while (await r.ReadAsync(ct))
         {
+            if (paginado && filas.Count == 0)
+                total = Convert.ToInt32(r["TOTAL_FILAS"]);
+
             filas.Add(new(
                 Convert.ToInt32(r["RAMO"]), Text(r, "RAMO_DESC"),
                 Convert.ToInt32(r["PRODUCTO"]), Text(r, "PRODUCTO_DESC"),
@@ -185,6 +234,6 @@ public sealed class OracleConsultaPrimasStore(AppDbContext db) : IConsultaPrimas
                 Num(r["PRIMA_F"]), Num(r["PRIMA_M"]), Int(r["USUARIO"]),
                 r["TIPO"] as string ?? "OTRA"));
         }
-        return filas;
+        return new(filas, paginado ? total : filas.Count);
     }
 }

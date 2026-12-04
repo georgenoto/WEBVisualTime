@@ -4,6 +4,7 @@ namespace WEBVisualTime.Entidades.ConsultaPrimas;
 public sealed record ConsultaPrimasFiltro(
     int Ramo,
     int Producto,
+    int? Regional,
     int? NRole,
     int? NModulec,
     int? NCover,
@@ -16,8 +17,11 @@ public sealed record ConsultaPrimasFiltro(
 public sealed record OpcionConsulta(int Codigo, string Nombre);
 
 public sealed record CatalogosConsulta(
+    int? Ramo,
+    int? Producto,
     List<OpcionConsulta> Ramas,
     List<OpcionConsulta> Productos,
+    List<OpcionConsulta> Regionales,
     List<OpcionConsulta> Roles,
     List<OpcionConsulta> Modulos,
     List<OpcionConsulta> Coberturas,
@@ -62,5 +66,7 @@ public sealed record FilaPrimaConsulta(
 public interface IConsultaPrimasStore
 {
     Task<CatalogosConsulta> CatalogosAsync(int? ramo, int? producto, CancellationToken ct);
-    Task<List<FilaPrimaConsulta>> ConsultarAsync(ConsultaPrimasFiltro filtro, CancellationToken ct);
+    Task<PaginaPrimasConsulta> ConsultarAsync(ConsultaPrimasFiltro filtro, int pagina, int tamanoPagina, CancellationToken ct);
 }
+
+public sealed record PaginaPrimasConsulta(List<FilaPrimaConsulta> Filas, int TotalFilas);

@@ -45,8 +45,12 @@ public sealed class SeguridadController(ISeguridadStore store, SeguridadAcceso a
         {
             if (Codigo(vista) is not { } codigo || SeguridadMvc.Controlador(codigo) is null)
                 throw new ArgumentException("Seleccione un módulo disponible en WEBVisualTime.");
-            IReadOnlyList<string> acciones = SeguridadMvc.CatalogosDisponibles.Contains(codigo, StringComparer.Ordinal)
-                ? SeguridadMvc.AccionesCatalogo : [];
+            IReadOnlyList<string> acciones = codigo switch
+            {
+                SeguridadMvc.CargaCondiciones => [SeguridadMvc.Ver, SeguridadMvc.Preparar, SeguridadMvc.Ejecutar, SeguridadMvc.Reporte],
+                _ when SeguridadMvc.EsCatalogo(codigo) => SeguridadMvc.AccionesCatalogo,
+                _ => []
+            };
             return store.GuardarVistaAsync(actor, new(codigo, Texto(nombre, 100, "nombre"), activo), acciones, ct);
         }, vista: vista);
 

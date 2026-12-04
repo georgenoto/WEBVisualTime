@@ -12,7 +12,7 @@ public sealed class ConsultarPrimasController(
     ILogger<ConsultarPrimasController> logger) : Controller
 {
     public async Task<IActionResult> Index(
-        int? ramo, int? producto, int? nrole, int? nmodulec, int? ncover,
+        int? ramo, int? producto, int? regional, int? nrole, int? nmodulec, int? ncover,
         int? ngeographarea, int? nattensystem, int? nageinit, int? nageend,
         string? tipo,
         int pageSize = 20,
@@ -26,6 +26,7 @@ public sealed class ConsultarPrimasController(
         {
             Ramo = ramo is > 0 ? ramo : null,
             Producto = producto is > 0 ? producto : null,
+            Regional = regional is >= 0 ? regional : null,
             NRole = nrole is > 0 ? nrole : null,
             NModulec = nmodulec is > 0 ? nmodulec : null,
             NCover = ncover is > 0 ? ncover : null,
@@ -42,38 +43,22 @@ public sealed class ConsultarPrimasController(
         {
             model.Catalogos = await store.CatalogosAsync(model.Ramo, model.Producto, ct);
 
-            // Primera carga: ramo habitual (5) si existe, en otro caso el primero; primer producto.
-            if (model.Ramo is null)
-            {
-                var inicial = model.Catalogos.Ramas.FirstOrDefault(x => x.Codigo == 5)
-                              ?? model.Catalogos.Ramas.FirstOrDefault();
-                if (inicial is not null)
-                {
-                    model.Ramo = inicial.Codigo;
-                    model.Catalogos = await store.CatalogosAsync(model.Ramo, model.Producto, ct);
-                }
-            }
-            if (model.Producto is null && model.Catalogos.Productos.Count > 0)
-            {
-                model.Producto = model.Catalogos.Productos[0].Codigo;
-                model.Catalogos = await store.CatalogosAsync(model.Ramo, model.Producto, ct);
-            }
+            model.Ramo = model.Catalogos.Ramo;
+            model.Producto = model.Catalogos.Producto;
 
             if (model.Ramo is int r && model.Producto is int p)
             {
                 var filtro = new ConsultaPrimasFiltro(
-                    r, p, model.NRole, model.NModulec, model.NCover,
+                    r, p, model.Regional, model.NRole, model.NModulec, model.NCover,
                     model.NGeographarea, model.NAttensystem,
                     model.NAgeInit, model.NAgeEnd, model.Tipo);
 
-                var filas = await store.ConsultarAsync(filtro, ct);
-                var paginaResultado = Paginar(filas, model.Pagina, pageSize);
-
-                model.Filas = paginaResultado.Filas;
-                model.Pagina = paginaResultado.Pagina;
-                model.TotalPaginas = paginaResultado.TotalPaginas;
-                model.TotalFilas = paginaResultado.TotalFilas;
-                model.TamanoPagina = paginaResultado.TamanoPagina;
+                var resultado = await store.ConsultarAsync(filtro, model.Pagina, pageSize, ct);
+                model.Filas = resultado.Filas;
+                model.TotalFilas = resultado.TotalFilas;
+                model.TamanoPagina = pageSize == 0 ? Math.Max(1, model.TotalFilas) : pageSize;
+                model.TotalPaginas = Math.Max(1, (int)Math.Ceiling((double)model.TotalFilas / model.TamanoPagina));
+                model.Pagina = Math.Min(model.Pagina, model.TotalPaginas);
                 model.Consultado = true;
             }
         }
@@ -84,17 +69,5 @@ public sealed class ConsultarPrimasController(
         }
 
         return View(model);
-    }
-
-    static (List<FilaPrimaConsulta> Filas, int Pagina, int TotalPaginas, int TotalFilas, int TamanoPagina) Paginar(
-        List<FilaPrimaConsulta> filas, int paginaSolicitada, int pageSize)
-    {
-        var total = filas.Count;
-        var todos = pageSize <= 0;
-        var tamano = todos ? Math.Max(1, total) : pageSize;
-        var totalPaginas = todos ? 1 : Math.Max(1, (total + tamano - 1) / tamano);
-        var pagina = Math.Clamp(paginaSolicitada < 1 ? 1 : paginaSolicitada, 1, totalPaginas);
-        var items = todos ? filas : filas.Skip((pagina - 1) * tamano).Take(tamano).ToList();
-        return (items, pagina, totalPaginas, total, tamano);
     }
 }

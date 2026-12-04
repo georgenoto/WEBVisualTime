@@ -1,0 +1,48 @@
+@model IReadOnlyList<WEBVisualTime.Web.Infrastructure.LoteCondiciones>
+@{
+    ViewData["Title"] = "Carga Condiciones Particulares";
+    var errorCarga = TempData["ErrorCargaCondiciones"] as string;
+}
+
+<h1 class="h3 mb-3">Carga Condiciones Particulares</h1>
+
+@if (errorCarga is not null)
+{
+    <div class="alert alert-danger" role="alert" style="white-space: pre-line">@errorCarga</div>
+}
+@if (ViewData["PuedePreparar"] is true)
+{
+    <form asp-action="Preparar" method="post" enctype="multipart/form-data" class="card card-body mb-4">
+        <label for="archivo" class="form-label fw-semibold">Excel de condiciones particulares</label>
+        <div class="input-group">
+            <input type="file" id="archivo" name="archivo" accept=".xlsx" class="form-control" required aria-describedby="ayuda-archivo" />
+            <button type="submit" class="btn btn-primary">Revisar archivo</button>
+        </div>
+        <div id="ayuda-archivo" class="form-text">Hoja BASE de un archivo .xlsx de hasta 10 MB y 2.000 filas.</div>
+    </form>
+}
+
+<h2 class="h5">Mis cargas recientes</h2>
+@if (Model.Count == 0)
+{
+    <p class="text-muted">Todavía no tiene cargas.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead><tr><th>Archivo</th><th>Fecha de efecto</th><th>Filas</th><th>Estado</th></tr></thead>
+            <tbody>
+                @foreach (var lote in Model)
+                {
+                    <tr>
+                        <td><a asp-action="Lote" asp-route-id="@lote.Id">@lote.Archivo</a></td>
+                        <td>@lote.Revision.Efecto.ToString("dd/MM/yyyy")</td>
+                        <td>@lote.Revision.Cambios.Length</td>
+                        <td>@(lote.Estado == WEBVisualTime.Web.Infrastructure.EstadoCargaCondiciones.EnCola ? "En cola" : lote.Estado.ToString())</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

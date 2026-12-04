@@ -34,6 +34,11 @@
                         <a class="nav-link text-white py-2" asp-controller="ReplicarBeneficios" asp-action="Index"><i class="bi bi-copy"></i> Replicar Tabla de Beneficios</a>
                     }
                 }
+                @if (!Seguridad.MenuDinamico && await Seguridad.PermiteAsync(User, new(WEBVisualTime.Web.Infrastructure.SeguridadMvc.CargaCondiciones,
+                    WEBVisualTime.Web.Infrastructure.SeguridadMvc.Ver), Context.RequestAborted))
+                {
+                    <a class="nav-link text-white py-2" asp-controller="CargaCondiciones" asp-action="Index"><i class="bi bi-upload"></i> Carga Condiciones Particulares</a>
+                }
                 @await Html.PartialAsync("_MenuSeguridad", await Seguridad.MenuAsync(User, Context.RequestAborted))
             }
             <hr class="text-secondary" />

@@ -30,6 +30,11 @@ builder.Services.AddSingleton<WEBVisualTime.Servicios.ImportacionPrimas.PrimaExc
 builder.Services.AddHostedService<WEBVisualTime.Web.Infrastructure.PrimaImportacionWorker>();
 builder.Services.AddScoped<WEBVisualTime.Entidades.ReplicaBeneficios.IReplicaBeneficiosStore, WEBVisualTime.Datos.ReplicaBeneficios.OracleReplicaBeneficiosStore>();
 builder.Services.AddHostedService<WEBVisualTime.Web.Infrastructure.ReplicaBeneficiosWorker>();
+builder.Services.AddSingleton<WEBVisualTime.Servicios.CondicionesParticulares.CondicionesExcelReader>();
+builder.Services.AddSingleton<CargaCondicionesArchivos>();
+builder.Services.AddScoped<WEBVisualTime.Entidades.CondicionesParticulares.ICargaCondicionesStore,
+    WEBVisualTime.Datos.CondicionesParticulares.OracleCargaCondicionesStore>();
+builder.Services.AddHostedService<CargaCondicionesWorker>();
 
 builder.Services.AddScoped<IFrontOfficeAccounts, OracleFrontOfficeAccounts>();
 builder.Services.AddScoped<IFrontOfficeAuthentication, FrontOfficeAuthentication>();

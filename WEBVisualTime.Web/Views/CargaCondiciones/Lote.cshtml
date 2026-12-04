@@ -1,0 +1,79 @@
+@using WEBVisualTime.Web.Infrastructure
+@model LoteCondiciones
+@{
+    ViewData["Title"] = "Detalle de la carga";
+    var enCurso = Model.Estado is EstadoCargaCondiciones.EnCola or EstadoCargaCondiciones.Publicando;
+    var publicado = Model.Estado == EstadoCargaCondiciones.Publicada;
+    var cambios = Model.Revision.Cambios;
+}
+
+<a asp-action="Index" class="d-inline-block mb-3">Volver a las cargas</a>
+<h1 class="h3 mb-2">Detalle de la carga</h1>
+<p class="mb-1"><strong>@Model.Archivo</strong></p>
+<p class="text-muted small">Lote @Model.Id</p>
+<dl class="row">
+    <dt class="col-sm-3">Estado</dt>
+    <dd class="col-sm-9">@(Model.Estado == EstadoCargaCondiciones.EnCola ? "En cola" : Model.Estado.ToString())</dd>
+    <dt class="col-sm-3">Fecha de efecto en Oracle</dt>
+    <dd class="col-sm-9">@Model.Revision.Efecto.ToString("dd/MM/yyyy")</dd>
+    <dt class="col-sm-3">Filas</dt>
+    <dd class="col-sm-9">@cambios.Length</dd>
+</dl>
+
+@if (Model.Revision.HayConflictos)
+{
+    <div class="alert alert-warning" role="alert">Resuelva los conflictos y vuelva a cargar el archivo para obtener una nueva revisión.</div>
+}
+@if (Model.Mensaje is not null)
+{
+    <div class="alert @(enCurso ? "alert-info" : "alert-danger")" role="status">@Model.Mensaje</div>
+}
+@if (enCurso)
+{
+    <p role="status">La página se actualizará mientras se procesa el lote.</p>
+}
+<div class="d-flex flex-wrap gap-2 mb-3">
+    @if (Model.Estado == EstadoCargaCondiciones.Revisada && !Model.Revision.HayConflictos && ViewData["PuedeEjecutar"] is true)
+    {
+        <form asp-action="Confirmar" asp-route-id="@Model.Id" method="post">
+            <button class="btn btn-primary" type="submit">Confirmar publicación</button>
+        </form>
+    }
+    @if (ViewData["PuedeDescargar"] is true)
+    {
+        <a class="btn btn-outline-secondary" asp-action="Reporte" asp-route-id="@Model.Id">Descargar informe</a>
+    }
+</div>
+
+<div class="table-responsive">
+    <table class="table table-sm table-striped align-middle">
+        <thead>
+            <tr>
+                <th>Fila</th><th>Producto</th><th>Módulo</th><th>Condición</th><th>Valor en Excel</th>
+                <th>Valor anterior</th><th>Valor propuesto</th><th>Vigencia @(publicado ? "cerrada" : "a cerrar")</th><th>@(publicado ? "Resultado" : "Acción prevista")</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var cambio in cambios)
+            {
+                var accion = publicado ? cambio.Accion switch { "Insertar" => "Insertada", "Actualizar" => "Actualizada", _ => cambio.Accion } : cambio.Accion;
+                <tr>
+                    <td>@cambio.Entrada.Fila</td><td>@cambio.Entrada.Producto</td>
+                    <td>@cambio.Entrada.Modulo</td><td>@cambio.Entrada.Condicion</td>
+                    <td style="white-space: pre-wrap">@cambio.Entrada.ValorOriginal</td>
+                    <td style="white-space: pre-wrap">@(cambio.Actual?.Valor ?? "—")</td>
+                    <td style="white-space: pre-wrap">@cambio.Entrada.Valor</td>
+                    <td>@(cambio.Cerrar?.Efecto.ToString("dd/MM/yyyy") ?? "—")</td>
+                    <td>@accion @cambio.Conflicto</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@section Scripts {
+    @if (enCurso)
+    {
+        <script>window.setTimeout(() => window.location.reload(), 5000);</script>
+    }
+}
