@@ -6,8 +6,8 @@ Se retiran de la interfaz los botones de pausa, actualización manual y restaura
 
 RÉPLICA DE BENEFICIOS — INSTALACIÓN Y OPERACIÓN
 
-1. Revisar scripts/oracle-replica-beneficios.sql con el DBA y ejecutarlo UNA VEZ como INSUDB en ensayo. No cambia MEDBENEFITS_PROD; crea cinco tablas persistentes con snapshots y datos sensibles de configuración. DDL confirma implícitamente: usar una sesión dedicada.
-2. La conexión necesita SELECT sobre PRODMASTER, TAB_MODUL, USERS y metadatos ALL_CONSTRAINTS/ALL_CONS_COLUMNS/ALL_TAB_COLUMNS; SELECT/INSERT/DELETE y permiso para LOCK TABLE de MEDBENEFITS_PROD; y SELECT/INSERT/UPDATE/DELETE de tablas TEMP_VT_BEN_*. El propietario INSUDB dispone de sus permisos; con otro usuario el DBA debe ajustar privilegios específicos.
+1. Confirmar que las tablas NSB_ estén en TIMETMP. Para una instalación nueva, oracle-replica-beneficios.sql crea las cinco tablas como TIMETMP y requiere lectura de INSUDB.MEDBENEFITS_PROD. Aplicar scripts/oracle-nsb-permisos-insudb.sql como TIMETMP una vez creadas las 15 tablas NSB_.
+2. Verificar permisos de la cuenta de la aplicación sobre TIMETMP.NSB_TEMP_BEN_* según el script de permisos. La conexión requiere SELECT sobre PRODMASTER, TAB_MODUL, USERS y metadatos, además de SELECT/INSERT/DELETE y acceso de bloqueo sobre INSUDB.MEDBENEFITS_PROD.
 3. Publicar el host WEB y configurar ReplicaBeneficios:Habilitado=true (variable de entorno ReplicaBeneficios__Habilitado=true). Por defecto está deshabilitado, sin ejecutar DDL ni consultar la cola. El host WebApi no procesa esta cola.
 4. Acceder a /ReplicarBeneficios. Ramo fijo 5. Elegir producto, base, destinos y usuario Oracle declarado. Se valida existencia de módulos, sin filtrar vigencia, como el script original.
 5. Preparar revisión captura origen completo y respaldo de los destinos bajo bloqueo breve de escritores de TODA la tabla. Si está ocupada, no se modifica nada. Revisar cantidades; confirmar reemplazo para iniciar la cola.
@@ -17,7 +17,7 @@ RÉPLICA DE BENEFICIOS — INSTALACIÓN Y OPERACIÓN
 9. Si falla publicación, su DML se revierte entero y se conserva staging. Si origen o destinos cambiaron desde revisión, no sobreescribirlos: crear una nueva operación. Una revisión obsoleta se conserva como evidencia; no se reutiliza para aceptar cambios externos.
 10. Si el resultado de COMMIT es incierto, se consulta/actualiza condicionalmente en una conexión nueva; un COMPLETADO/RESTAURADO confirmado nunca se cambia a ERROR. Si Oracle sigue inaccesible, el worker registra soporte y volverá a consultar el estado persistente al recuperarse. No reiniciar manualmente desde cero.
 11. Restaurar respaldo requiere confirmación y estado COMPLETADO. Se compara el destino completo con lo publicado, incluidos campos de auditoría; cualquier diferencia bloquea restauración. Se restauran todos los destinos juntos, incluidos los que antes estaban vacíos. No se modifica el módulo base. ERROR_RESTAURAR tiene reintento específico.
-12. El informe JSON conserva selección, revisión y cantidades por módulo. TEMP_VT_BEN_EVENTO registra acciones, segmentos, errores y publicación/restauración confirmadas. Los registros técnicos contienen el identificador de operación.
+12. El informe JSON conserva selección, revisión y cantidades por módulo. TIMETMP.NSB_TEMP_BEN_EVENTO registra acciones, segmentos, errores y publicación/restauración confirmadas. Los registros técnicos contienen el identificador de operación.
 
 REGLAS Y LÍMITES
 - Copia íntegra de 34 columnas según el script: históricos/inactivos incluidos; fechas originales y NIDMEDBENEF conservados; NMODULEC, NUSERCODE y DCOMPDATE transformados. DCOMPDATE se fija con SYSDATE al crear la revisión.

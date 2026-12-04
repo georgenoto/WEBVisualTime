@@ -3,10 +3,11 @@ namespace WEBVisualTime.Datos.ReplicaBeneficios;
 public static class BeneficioSql
 {
     public const string Target = "INSUDB.MEDBENEFITS_PROD";
-    public const string Jobs = "INSUDB.NSB_TEMP_BEN_REPLICA";
-    public const string Dest = "INSUDB.NSB_TEMP_BEN_DESTINO";
-    public const string Snapshot = "INSUDB.NSB_TEMP_BEN_SNAPSHOT";
-    public const string Stage = "INSUDB.NSB_TEMP_BEN_STAGE";
+    public const string Jobs = "TIMETMP.NSB_TEMP_BEN_REPLICA";
+    public const string EventTable = "TIMETMP.NSB_TEMP_BEN_EVENTO";
+    public const string Dest = "TIMETMP.NSB_TEMP_BEN_DESTINO";
+    public const string Snapshot = "TIMETMP.NSB_TEMP_BEN_SNAPSHOT";
+    public const string Stage = "TIMETMP.NSB_TEMP_BEN_STAGE";
     public const string Columns = "NBRANCH,NPRODUCT,NMODULEC,DEFFECDATE,NCOVER,NROLE,NDED_TYPE,NQUANTITY,NAMOUNT_BENE,NPERCEN_HOSPITAL,NPERCEN_AMBULATORY,SCHANALLO,DNULLDATE,DCOMPDATE,NUSERCODE,SCAREN_TYPE,NCAREN_QUANT,NOFFICE_PROD,NAMOUNT_COPAY,NFRANCFIX,NAGESTART,NAGEEND,SSEXCLIEN,NPROVIDER,NATTENSYSTEM,NTYPEEXHAUS,SILLNESS,SCLARIFICACT,NINDPRINT,NBENEFCATEG,NIDMEDBENEF,SBENEFCATEG_CODE,SPRINT_DES,NORDER";
     public static string Cols(string alias) => string.Join(",", Columns.Split(',').Select(c => alias + "." + c));
     public static string Selected => $"SELECT {Cols("t")} FROM {Target} t WHERE t.NBRANCH=:ramo AND t.NPRODUCT=:producto AND t.NMODULEC IN (SELECT NMODULEC FROM {Dest} WHERE ID=:id)";

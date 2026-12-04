@@ -10,7 +10,7 @@ NativeLibrary.SetDllImportResolver(typeof(Native).Assembly,(name,assembly,path)=
 if(Native.Open(":memory:",out var db)!=0)throw new Exception("Cannot open isolated SQL fixture");
 int checks=0;
 void Check(bool yes,string message){if(!yes)throw new Exception(message);checks++;}
-string Sql(string sql)=>Regex.Replace(sql,"UPDATE (INSUDB\\.\\w+) ([st]) SET","UPDATE $1 AS $2 SET")
+string Sql(string sql)=>Regex.Replace(sql,"UPDATE ((?:INSUDB|TIMETMP)\\.\\w+) ([st]) SET","UPDATE $1 AS $2 SET")
     .Replace("SYSDATE","CURRENT_TIMESTAMP").Replace(":id","'job'").Replace(":fecha","'2026-01-02'");
 string Run(string sql)
 {
@@ -21,7 +21,7 @@ string Run(string sql)
     GC.KeepAlive(cb);return result;
 }
 long Count(string sql)=>long.Parse(Run(sql),CultureInfo.InvariantCulture);
-const string Target="INSUDB.TAR_HEALT_PREM",Stage="INSUDB.NSB_TEMP_PRIMA_STAGE";
+const string Target="INSUDB.TAR_HEALT_PREM",Stage="TIMETMP.NSB_TEMP_PRIMA_STAGE";
 var columns=PrimaPublicacionSql.Columns.Split(',');
 string Define(string col)=>col+(col.StartsWith('D')?" TEXT":" NUMERIC");
 void Add(string table,params (string Key,string Value)[] overrides)
@@ -37,6 +37,7 @@ void Reset(){Run($"DELETE FROM {Stage};DELETE FROM {Target}");}
 try
 {
     Run("ATTACH DATABASE ':memory:' AS INSUDB");
+    Run("ATTACH DATABASE ':memory:' AS TIMETMP");
     Run($"CREATE TABLE {Target}({string.Join(',',columns.Select(Define))},PRIMARY KEY({string.Join(',',PrimaPublicacionSql.Keys)}))");
     Run($"CREATE TABLE {Stage}(IMPORT_ID TEXT,RESULTADO TEXT DEFAULT 'PREPARADO',{string.Join(',',columns.Select(Define))})");
     Add(Target,("DEFFECDATE","'2024-01-01'"));Add(Stage,("NAGE_END","99"));

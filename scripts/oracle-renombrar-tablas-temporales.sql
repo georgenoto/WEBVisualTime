@@ -1,3 +1,5 @@
+-- Migracion historica para instalaciones anteriores al traslado a TIMETMP.
+-- Aplicable solo a instalaciones que aun usan las tablas TEMP_VT_ dentro de INSUDB.
 -- Ejecutar como INSUDB en una sesion dedicada y con VisualTime detenido.
 -- Para bases donde ya existen las tablas de beneficios y primas.
 -- Oracle confirma cada DDL por separado. Si falla un paso, corrija el

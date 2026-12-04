@@ -31,6 +31,7 @@ try
     {var rejected=false;try{invalid.Validar();}catch(ArgumentException){rejected=true;}Check(rejected,"Invalid plan rejected");}
     new BeneficioPlan(5,2,5,[10,15],77).Validar();
     Run("ATTACH DATABASE ':memory:' AS INSUDB");
+    Run("ATTACH DATABASE ':memory:' AS TIMETMP");
     var def=string.Join(',',columns.Select(c=>c+" "+(c.StartsWith('S')||c.StartsWith('D')?"TEXT":"NUMERIC")));
     Run($"CREATE TABLE {Target}({def},PRIMARY KEY(NBRANCH,NPRODUCT,NMODULEC,DEFFECDATE,NCOVER,NIDMEDBENEF))");
     Run($"CREATE TABLE {Snapshot}(ID TEXT,TIPO TEXT,ITEM_NO INTEGER,{def},PRIMARY KEY(ID,TIPO,ITEM_NO))");

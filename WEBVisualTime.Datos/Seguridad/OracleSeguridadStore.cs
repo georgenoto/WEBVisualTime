@@ -15,32 +15,32 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
     private const int TiempoEscrituraSegundos = 30;
     private const string PermisosPorUsuario = """
         SELECT DISTINCT v.CODIGO, a.CODIGO
-        FROM INSUDB.NSB_SEG_USUARIO_ROL ur
-        JOIN INSUDB.NSB_SEG_ROL r ON r.ID = ur.ROL_ID AND r.ACTIVO = 1
-        JOIN INSUDB.NSB_SEG_ROL_PERMISO rp ON rp.ROL_ID = r.ID
-        JOIN INSUDB.NSB_SEG_VISTA_ACCION va ON va.ID = rp.VISTA_ACCION_ID
-        JOIN INSUDB.NSB_SEG_VISTA v ON v.ID = va.VISTA_ID AND v.ACTIVO = 1
-        JOIN INSUDB.NSB_SEG_ACCION a ON a.ID = va.ACCION_ID AND a.ACTIVO = 1
+        FROM TIMETMP.NSB_SEG_USUARIO_ROL ur
+        JOIN TIMETMP.NSB_SEG_ROL r ON r.ID = ur.ROL_ID AND r.ACTIVO = 1
+        JOIN TIMETMP.NSB_SEG_ROL_PERMISO rp ON rp.ROL_ID = r.ID
+        JOIN TIMETMP.NSB_SEG_VISTA_ACCION va ON va.ID = rp.VISTA_ACCION_ID
+        JOIN TIMETMP.NSB_SEG_VISTA v ON v.ID = va.VISTA_ID AND v.ACTIVO = 1
+        JOIN TIMETMP.NSB_SEG_ACCION a ON a.ID = va.ACCION_ID AND a.ACTIVO = 1
         WHERE ur.USERID = :usuario AND ur.ACTIVO = 1
         """;
     private const string PermisosRol = """
         SELECT v.CODIGO, a.CODIGO
-        FROM INSUDB.NSB_SEG_ROL_PERMISO rp
-        JOIN INSUDB.NSB_SEG_ROL r ON r.ID = rp.ROL_ID
-        JOIN INSUDB.NSB_SEG_VISTA_ACCION va ON va.ID = rp.VISTA_ACCION_ID
-        JOIN INSUDB.NSB_SEG_VISTA v ON v.ID = va.VISTA_ID
-        JOIN INSUDB.NSB_SEG_ACCION a ON a.ID = va.ACCION_ID
+        FROM TIMETMP.NSB_SEG_ROL_PERMISO rp
+        JOIN TIMETMP.NSB_SEG_ROL r ON r.ID = rp.ROL_ID
+        JOIN TIMETMP.NSB_SEG_VISTA_ACCION va ON va.ID = rp.VISTA_ACCION_ID
+        JOIN TIMETMP.NSB_SEG_VISTA v ON v.ID = va.VISTA_ID
+        JOIN TIMETMP.NSB_SEG_ACCION a ON a.ID = va.ACCION_ID
         WHERE r.CODIGO = :rol
         """;
     private const string MenuSql = """
         SELECT m.CODIGO, p.CODIGO, v.CODIGO, m.TITULO, m.ICONO, m.ORDEN, m.ACTIVO
-        FROM INSUDB.NSB_SEG_MENU_ITEM m
-        LEFT JOIN INSUDB.NSB_SEG_MENU_ITEM p ON p.ID = m.PADRE_ID
-        LEFT JOIN INSUDB.NSB_SEG_VISTA v ON v.ID = m.VISTA_ID
+        FROM TIMETMP.NSB_SEG_MENU_ITEM m
+        LEFT JOIN TIMETMP.NSB_SEG_MENU_ITEM p ON p.ID = m.PADRE_ID
+        LEFT JOIN TIMETMP.NSB_SEG_VISTA v ON v.ID = m.VISTA_ID
         """;
     private const string OrdenMenu = " ORDER BY m.ORDEN, m.CODIGO";
     private const string RolSql = """
-        SELECT CODIGO, NOMBRE, DESCRIPCION, ACTIVO FROM INSUDB.NSB_SEG_ROL
+        SELECT CODIGO, NOMBRE, DESCRIPCION, ACTIVO FROM TIMETMP.NSB_SEG_ROL
         """;
 
     public async Task<IReadOnlySet<PermisoSeguridad>> PermisosAsync(int userId, CancellationToken ct)
@@ -59,7 +59,7 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
     public async Task<bool?> EstadoVistaAsync(string vista, CancellationToken ct)
     {
         using var connection = await AbrirAsync(ct);
-        var estados = await ConsultarAsync(connection, "SELECT ACTIVO FROM INSUDB.NSB_SEG_VISTA WHERE CODIGO = :codigo",
+        var estados = await ConsultarAsync(connection, "SELECT ACTIVO FROM TIMETMP.NSB_SEG_VISTA WHERE CODIGO = :codigo",
             r => (bool?)(r.GetInt32(0) == 1), ct, ("codigo", vista));
         return estados.SingleOrDefault();
     }
@@ -69,20 +69,20 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
         using var connection = await AbrirAsync(ct);
         var roles = await ConsultarAsync(connection, RolSql + " ORDER BY NOMBRE, CODIGO", LeerRol, ct);
         var vistas = await ConsultarAsync(connection, """
-            SELECT CODIGO, NOMBRE, ACTIVO FROM INSUDB.NSB_SEG_VISTA ORDER BY NOMBRE, CODIGO
+            SELECT CODIGO, NOMBRE, ACTIVO FROM TIMETMP.NSB_SEG_VISTA ORDER BY NOMBRE, CODIGO
             """, LeerVista, ct);
         var acciones = await ConsultarAsync(connection, """
             SELECT v.CODIGO, a.CODIGO
-            FROM INSUDB.NSB_SEG_VISTA_ACCION va
-            JOIN INSUDB.NSB_SEG_VISTA v ON v.ID = va.VISTA_ID AND v.ACTIVO = 1
-            JOIN INSUDB.NSB_SEG_ACCION a ON a.ID = va.ACCION_ID AND a.ACTIVO = 1
+            FROM TIMETMP.NSB_SEG_VISTA_ACCION va
+            JOIN TIMETMP.NSB_SEG_VISTA v ON v.ID = va.VISTA_ID AND v.ACTIVO = 1
+            JOIN TIMETMP.NSB_SEG_ACCION a ON a.ID = va.ACCION_ID AND a.ACTIVO = 1
             ORDER BY v.NOMBRE, a.NOMBRE
             """, LeerPermiso, ct);
         var permisos = await ConsultarAsync(connection, PermisosRol, LeerPermiso, ct, ("rol", rol));
         var usuarios = await ConsultarAsync(connection, """
             SELECT ur.USERID, COALESCE(u.FULLNAME, u.REALUSERNAME, u.USERNAME, TO_CHAR(ur.USERID)), ur.ACTIVO
-            FROM INSUDB.NSB_SEG_USUARIO_ROL ur
-            JOIN INSUDB.NSB_SEG_ROL r ON r.ID = ur.ROL_ID
+            FROM TIMETMP.NSB_SEG_USUARIO_ROL ur
+            JOIN TIMETMP.NSB_SEG_ROL r ON r.ID = ur.ROL_ID
             LEFT JOIN FRONTOFFICE.USERMEMBER u ON u.USERID = ur.USERID
             WHERE r.CODIGO = :rol
             ORDER BY ur.ACTIVO DESC, 2, ur.USERID
@@ -92,7 +92,7 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
             SELECT * FROM (
                 SELECT TO_CHAR(FECHA, 'YYYY-MM-DD HH24:MI:SS TZH:TZM'), ACTOR_USERID,
                        EVENTO, OBJETO, CLAVE_OBJETO, USUARIO_AFECTADO
-                FROM INSUDB.NSB_SEG_AUDITORIA ORDER BY FECHA DESC, ID DESC
+                FROM TIMETMP.NSB_SEG_AUDITORIA ORDER BY FECHA DESC, ID DESC
             ) WHERE ROWNUM <= 50
             """, r => new EventoSeguridad(r.GetString(0), Entero(r, 1), r.GetString(2), r.GetString(3),
                 r.GetString(4), Entero(r, 5)), ct);
@@ -110,8 +110,8 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
                 return null;
 
             await EjecutarAsync(connection, anterior is null
-                ? "INSERT INTO INSUDB.NSB_SEG_ROL (CODIGO, NOMBRE, DESCRIPCION, ACTIVO) VALUES (:codigo, :nombre, :descripcion, :activo)"
-                : "UPDATE INSUDB.NSB_SEG_ROL SET NOMBRE = :nombre, DESCRIPCION = :descripcion, ACTIVO = :activo WHERE CODIGO = :codigo",
+                ? "INSERT INTO TIMETMP.NSB_SEG_ROL (CODIGO, NOMBRE, DESCRIPCION, ACTIVO) VALUES (:codigo, :nombre, :descripcion, :activo)"
+                : "UPDATE TIMETMP.NSB_SEG_ROL SET NOMBRE = :nombre, DESCRIPCION = :descripcion, ACTIVO = :activo WHERE CODIGO = :codigo",
                 ct, ("codigo", rol.Codigo), ("nombre", rol.Nombre), ("descripcion", rol.Descripcion), ("activo", rol.Activo ? 1 : 0));
             return new(anterior, rol);
         });
@@ -123,7 +123,7 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
                 throw new ArgumentException("La vista Seguridad debe permanecer activa.");
 
             var anterior = (await ConsultarAsync(connection, """
-                SELECT CODIGO, NOMBRE, ACTIVO FROM INSUDB.NSB_SEG_VISTA WHERE CODIGO = :codigo
+                SELECT CODIGO, NOMBRE, ACTIVO FROM TIMETMP.NSB_SEG_VISTA WHERE CODIGO = :codigo
                 """, LeerVista, ct, ("codigo", vista.Codigo))).SingleOrDefault();
             if (anterior == vista)
                 return null;
@@ -131,23 +131,23 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
                 throw new ArgumentException("La vista corresponde a un módulo inicial. Revise el catálogo de instalación.");
 
             await EjecutarAsync(connection, anterior is null
-                ? "INSERT INTO INSUDB.NSB_SEG_VISTA (CODIGO, NOMBRE, ACTIVO) VALUES (:codigo, :nombre, :activo)"
-                : "UPDATE INSUDB.NSB_SEG_VISTA SET NOMBRE = :nombre, ACTIVO = :activo WHERE CODIGO = :codigo",
+                ? "INSERT INTO TIMETMP.NSB_SEG_VISTA (CODIGO, NOMBRE, ACTIVO) VALUES (:codigo, :nombre, :activo)"
+                : "UPDATE TIMETMP.NSB_SEG_VISTA SET NOMBRE = :nombre, ACTIVO = :activo WHERE CODIGO = :codigo",
                 ct, ("codigo", vista.Codigo), ("nombre", vista.Nombre), ("activo", vista.Activo ? 1 : 0));
 
             if (anterior is null)
             {
                 await EjecutarAsync(connection, """
-                    INSERT INTO INSUDB.NSB_SEG_ACCION (CODIGO, NOMBRE)
+                    INSERT INTO TIMETMP.NSB_SEG_ACCION (CODIGO, NOMBRE)
                     SELECT 'CREAR', 'Crear' FROM DUAL
-                    WHERE NOT EXISTS (SELECT 1 FROM INSUDB.NSB_SEG_ACCION WHERE CODIGO = 'CREAR')
+                    WHERE NOT EXISTS (SELECT 1 FROM TIMETMP.NSB_SEG_ACCION WHERE CODIGO = 'CREAR')
                     """, ct);
                 foreach (var accion in acciones)
                 {
                     await EjecutarAsync(connection, """
-                        INSERT INTO INSUDB.NSB_SEG_VISTA_ACCION (VISTA_ID, ACCION_ID)
-                        SELECT v.ID, a.ID FROM INSUDB.NSB_SEG_VISTA v
-                        CROSS JOIN INSUDB.NSB_SEG_ACCION a
+                        INSERT INTO TIMETMP.NSB_SEG_VISTA_ACCION (VISTA_ID, ACCION_ID)
+                        SELECT v.ID, a.ID FROM TIMETMP.NSB_SEG_VISTA v
+                        CROSS JOIN TIMETMP.NSB_SEG_ACCION a
                         WHERE v.CODIGO = :vista AND a.CODIGO = :accion
                         """, ct, ("vista", vista.Codigo), ("accion", accion));
                 }
@@ -162,25 +162,25 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
             if (rol == Administrador)
                 throw new ArgumentException("Los permisos iniciales de Administrador se conservan para la administración de seguridad.");
 
-            var rolId = await BuscarIdAsync(connection, "SELECT ID FROM INSUDB.NSB_SEG_ROL WHERE CODIGO = :codigo",
+            var rolId = await BuscarIdAsync(connection, "SELECT ID FROM TIMETMP.NSB_SEG_ROL WHERE CODIGO = :codigo",
                 ct, ("codigo", rol)) ?? throw new ArgumentException("El rol seleccionado no existe.");
             var permisoId = await BuscarIdAsync(connection, """
-                SELECT va.ID FROM INSUDB.NSB_SEG_VISTA_ACCION va
-                JOIN INSUDB.NSB_SEG_VISTA v ON v.ID = va.VISTA_ID
-                JOIN INSUDB.NSB_SEG_ACCION a ON a.ID = va.ACCION_ID
+                SELECT va.ID FROM TIMETMP.NSB_SEG_VISTA_ACCION va
+                JOIN TIMETMP.NSB_SEG_VISTA v ON v.ID = va.VISTA_ID
+                JOIN TIMETMP.NSB_SEG_ACCION a ON a.ID = va.ACCION_ID
                 WHERE v.CODIGO = :vista AND a.CODIGO = :accion
                 """, ct, ("vista", permiso.Vista), ("accion", permiso.Accion))
                 ?? throw new ArgumentException("La acción no está registrada para la vista seleccionada.");
             var argumentos = new (string, object?)[] { ("rol", rolId), ("permiso", permisoId) };
             var existe = await BuscarIdAsync(connection, """
-                SELECT ID FROM INSUDB.NSB_SEG_ROL_PERMISO WHERE ROL_ID = :rol AND VISTA_ACCION_ID = :permiso
+                SELECT ID FROM TIMETMP.NSB_SEG_ROL_PERMISO WHERE ROL_ID = :rol AND VISTA_ACCION_ID = :permiso
                 """, ct, argumentos) is not null;
             if (existe == conceder)
                 return null;
 
             await EjecutarAsync(connection, conceder
-                ? "INSERT INTO INSUDB.NSB_SEG_ROL_PERMISO (ROL_ID, VISTA_ACCION_ID) VALUES (:rol, :permiso)"
-                : "DELETE FROM INSUDB.NSB_SEG_ROL_PERMISO WHERE ROL_ID = :rol AND VISTA_ACCION_ID = :permiso",
+                ? "INSERT INTO TIMETMP.NSB_SEG_ROL_PERMISO (ROL_ID, VISTA_ACCION_ID) VALUES (:rol, :permiso)"
+                : "DELETE FROM TIMETMP.NSB_SEG_ROL_PERMISO WHERE ROL_ID = :rol AND VISTA_ACCION_ID = :permiso",
                 ct, argumentos);
             return new(existe, conceder);
         });
@@ -189,10 +189,10 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
         CambiarAsync(actor, activo ? "ASIGNAR_ROL" : "REVOCAR_ROL", "USUARIO_ROL", $"{userId}:{rol}", userId,
             ct, async connection =>
         {
-            var rolId = await BuscarIdAsync(connection, "SELECT ID FROM INSUDB.NSB_SEG_ROL WHERE CODIGO = :codigo",
+            var rolId = await BuscarIdAsync(connection, "SELECT ID FROM TIMETMP.NSB_SEG_ROL WHERE CODIGO = :codigo",
                 ct, ("codigo", rol)) ?? throw new ArgumentException("El rol seleccionado no existe.");
             var anterior = (await ConsultarAsync(connection, """
-                SELECT ACTIVO FROM INSUDB.NSB_SEG_USUARIO_ROL WHERE USERID = :usuario AND ROL_ID = :rol
+                SELECT ACTIVO FROM TIMETMP.NSB_SEG_USUARIO_ROL WHERE USERID = :usuario AND ROL_ID = :rol
                 """, r => r.GetInt32(0) == 1, ct, ("usuario", userId), ("rol", rolId))).SingleOrDefault();
             if (anterior == activo)
                 return null;
@@ -200,7 +200,7 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
             if (!activo && rol == Administrador)
             {
                 var restantes = await ConsultarAsync(connection, """
-                    SELECT ur.USERID, NVL(u.ISEMPLOYEE, 0) FROM INSUDB.NSB_SEG_USUARIO_ROL ur
+                    SELECT ur.USERID, NVL(u.ISEMPLOYEE, 0) FROM TIMETMP.NSB_SEG_USUARIO_ROL ur
                     JOIN FRONTOFFICE.USERMEMBER u ON u.USERID = ur.USERID
                     WHERE ur.ROL_ID = :rol AND ur.ACTIVO = 1 AND ur.USERID <> :usuario
                       AND u.ISAPPROVED = 1 AND u.ISLOCKEDOUT = 0
@@ -217,7 +217,7 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
             }
 
             await EjecutarAsync(connection, """
-                MERGE INTO INSUDB.NSB_SEG_USUARIO_ROL ur
+                MERGE INTO TIMETMP.NSB_SEG_USUARIO_ROL ur
                 USING (SELECT :usuario USERID, :rol ROL_ID, :activo ACTIVO FROM DUAL) s
                 ON (ur.USERID = s.USERID AND ur.ROL_ID = s.ROL_ID)
                 WHEN MATCHED THEN UPDATE SET ur.ACTIVO = s.ACTIVO,
@@ -247,13 +247,13 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
             }
 
             var vistaId = item.Vista is null ? null : await BuscarIdAsync(connection,
-                "SELECT ID FROM INSUDB.NSB_SEG_VISTA WHERE CODIGO = :codigo AND ACTIVO = 1", ct, ("codigo", item.Vista))
+                "SELECT ID FROM TIMETMP.NSB_SEG_VISTA WHERE CODIGO = :codigo AND ACTIVO = 1", ct, ("codigo", item.Vista))
                 ?? throw new ArgumentException("La vista seleccionada no está activa.");
             var padreId = item.Padre is null ? null : await BuscarIdAsync(connection,
-                "SELECT ID FROM INSUDB.NSB_SEG_MENU_ITEM WHERE CODIGO = :codigo", ct, ("codigo", item.Padre));
+                "SELECT ID FROM TIMETMP.NSB_SEG_MENU_ITEM WHERE CODIGO = :codigo", ct, ("codigo", item.Padre));
 
             await EjecutarAsync(connection, """
-                MERGE INTO INSUDB.NSB_SEG_MENU_ITEM m
+                MERGE INTO TIMETMP.NSB_SEG_MENU_ITEM m
                 USING (SELECT :codigo CODIGO, :padre PADRE_ID, :vista VISTA_ID, :titulo TITULO,
                               :icono ICONO, :orden ORDEN, :activo ACTIVO FROM DUAL) s
                 ON (m.CODIGO = s.CODIGO)
@@ -278,7 +278,7 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
             using var transaction = connection.BeginTransaction();
             etapa = "obtener el bloqueo de seguridad";
             if (await BuscarIdAsync(connection, """
-                SELECT ID FROM INSUDB.NSB_SEG_ROL WHERE CODIGO = 'ADMINISTRADOR' FOR UPDATE WAIT 3
+                SELECT ID FROM TIMETMP.NSB_SEG_ROL WHERE CODIGO = 'ADMINISTRADOR' FOR UPDATE WAIT 3
                 """, ct) is null)
                 throw new ArgumentException("Ejecute el alta inicial de seguridad antes de administrar el catálogo.");
 
@@ -293,7 +293,7 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
             {
                 etapa = "registrar la auditoría";
                 await EjecutarAsync(connection, """
-                    INSERT INTO INSUDB.NSB_SEG_AUDITORIA
+                    INSERT INTO TIMETMP.NSB_SEG_AUDITORIA
                         (ACTOR_USERID, EJECUTOR_BD, EVENTO, OBJETO, CLAVE_OBJETO, USUARIO_AFECTADO, VALOR_ANTERIOR, VALOR_NUEVO)
                     VALUES (:actor, SYS_CONTEXT('USERENV','SESSION_USER'), :evento, :objeto, :clave, :afectado, :anterior, :nuevo)
                     """, ct, ("actor", actor), ("evento", evento), ("objeto", objeto), ("clave", clave),
