@@ -8,8 +8,7 @@
       "launchUrl": "",
       "applicationUrl": "http://localhost:5000;https://localhost:7001",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development",
-        "CargaPrimas__Habilitado": "true"
+        "ASPNETCORE_ENVIRONMENT": "Development"
       }
     },
     "https": {
@@ -19,8 +18,7 @@
       "launchUrl": "",
       "applicationUrl": "https://localhost:7001;http://localhost:5000",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development",
-        "CargaPrimas__Habilitado": "true"
+        "ASPNETCORE_ENVIRONMENT": "Development"
       }
     }
   }

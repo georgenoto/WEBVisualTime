@@ -1,4 +1,3 @@
-using Oracle.ManagedDataAccess.Client;
 using WEBVisualTime.Entidades.CondicionesParticulares;
 using WEBVisualTime.Entidades.Seguridad;
 
@@ -67,12 +66,6 @@ public sealed class CargaCondicionesWorker(CargaCondicionesArchivos archivos, IS
             logger.LogWarning(ex, "Publicación rechazada para el lote de condiciones {Lote}.", id);
             await archivos.GuardarAsync(lote with { Estado = EstadoCargaCondiciones.Rechazada,
                 Actualizado = DateTimeOffset.UtcNow, Mensaje = ex.Message }, ct);
-        }
-        catch (OracleException ex) when (!ct.IsCancellationRequested && ex.Number is 1 or 904 or 942 or 1031 or 1400 or 1438 or 2290 or 2291 or 12899)
-        {
-            logger.LogWarning(ex, "Oracle rechazó el lote de condiciones {Lote}.", id);
-            await archivos.GuardarAsync(lote with { Estado = EstadoCargaCondiciones.Rechazada, Actualizado = DateTimeOffset.UtcNow,
-                Mensaje = $"Oracle rechazó el lote (ORA-{ex.Number:D5}). Consulte el registro con el identificador del lote." }, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

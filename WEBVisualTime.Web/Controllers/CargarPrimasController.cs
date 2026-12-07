@@ -13,10 +13,8 @@ namespace WEBVisualTime.Web.Controllers;
 
 [SeguridadPermiso(SeguridadMvc.CargarPrimas, SeguridadMvc.Ver)]
 public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaExcelReader reader,
-    IConfiguration configuration, ILogger<CargarPrimasController> logger, SeguridadAcceso seguridad) : Controller
+    ILogger<CargarPrimasController> logger, SeguridadAcceso seguridad) : Controller
 {
-    bool Enabled => configuration.GetValue<bool>("CargaPrimas:Habilitado");
-    void EnsureEnabled() { if (!Enabled) throw new ArgumentException("El módulo requiere instalar las tablas de trabajo y habilitar CargaPrimas:Habilitado en la configuración del servidor."); }
     void Error(Exception ex)
     {
         logger.LogError(ex,"Carga de primas: {TraceId}",HttpContext.TraceIdentifier);
@@ -24,8 +22,12 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     }
     public async Task<IActionResult> Index(CancellationToken ct)
     {
-        var model = new PrimaImportacionViewModel { Habilitado=Enabled };
-        if (Enabled) try { model.Recientes=await store.RecientesAsync(ct); } catch(Exception ex) { Error(ex); }
+        var model = new PrimaImportacionViewModel
+        {
+            PuedePreparar = await seguridad.PermiteAsync(User, new(SeguridadMvc.CargarPrimas, SeguridadMvc.Preparar), ct)
+        };
+        try { model.Recientes=await store.RecientesAsync(ct); }
+        catch(Exception ex) when (ex is not OperationCanceledException) { Error(ex); }
         return View(model);
     }
     [HttpPost, ValidateAntiForgeryToken, RequestSizeLimit(22 * 1024 * 1024)]
@@ -35,7 +37,6 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     {
         try
         {
-            EnsureEnabled();
             if(archivo is null || archivo.Length>PrimaExcelReader.MaxBytes) throw new ArgumentException("Seleccione un Excel de hasta 20 MB.");
             using var ms=new MemoryStream(); await archivo.CopyToAsync(ms,ct);
             var original=ms.ToArray();var documento=reader.Leer(original,archivo.FileName);
@@ -49,7 +50,7 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     {
         try
         {
-            EnsureEnabled(); var status=await store.EstadoAsync(id,ct);
+            var status=await store.EstadoAsync(id,ct);
             if(status.Estado is not ("BORRADOR" or "REVISADO")) return RedirectToAction(nameof(Progreso),new{id});
             return View(new PrimaImportacionViewModel{Id=id,Documento=await store.DocumentoAsync(id,ct),Catalogos=await store.CatalogosAsync(ct),Plan=await store.PlanAsync(id,ct)});
         }
@@ -61,7 +62,6 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     {
         try
         {
-            EnsureEnabled();
             if (eliminarPrimas && !await PuedeEliminarAsync(ct))
                 return Forbid();
             if (VisualTimeAccess.OracleUserCode(User) is not int usuario)
@@ -89,7 +89,7 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     {
         try
         {
-            EnsureEnabled(); var plan=await store.PlanAsync(id,ct)??throw new ArgumentException("Primero seleccione roles y regionales.");
+            var plan=await store.PlanAsync(id,ct)??throw new ArgumentException("Primero seleccione roles y regionales.");
             var state=await store.EstadoAsync(id,ct);
             if(state.Estado!="REVISADO") return RedirectToAction(nameof(Progreso),new{id});
             var hash=Huella(plan);
@@ -103,17 +103,15 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     {
         try
         {
-            EnsureEnabled();
+            if (SeguridadMvc.UsuarioId(User) is not int actor)
+                return Forbid();
             if (!confirmar) throw new ArgumentException("Confirme la revisión antes de ejecutar.");
-            if (seguridad.PilotoHabilitado)
-            {
-                var plan = await store.PlanAsync(id, ct) ?? throw new ArgumentException("No existe un plan para ejecutar.");
-                if (plan.EliminarPrimasPrevias && !await PuedeEliminarAsync(ct))
-                    return Forbid();
-                if (!string.Equals(revision, Huella(plan), StringComparison.Ordinal))
-                    throw new ArgumentException("La revisión cambió. Vuelva a revisar antes de confirmar.");
-            }
-            await store.EncolarAsync(id, revision, ct);
+            var plan = await store.PlanAsync(id, ct) ?? throw new ArgumentException("No existe un plan para ejecutar.");
+            if (plan.EliminarPrimasPrevias && !await PuedeEliminarAsync(ct))
+                return Forbid();
+            if (!string.Equals(revision, Huella(plan), StringComparison.Ordinal))
+                throw new ArgumentException("La revisión cambió. Vuelva a revisar antes de confirmar.");
+            await store.EncolarAsync(id, revision, actor, ct);
             logger.LogInformation("Publicación de primas {Id} solicitada por la cuenta {UserId}.",
                 id, User.FindFirstValue(ClaimTypes.NameIdentifier));
         }
@@ -122,26 +120,25 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     }
     public async Task<IActionResult> Progreso(string id,CancellationToken ct)
     {
-        try { EnsureEnabled(); var estado=await store.EstadoAsync(id,ct);return View(new PrimaImportacionViewModel{Id=id,Estado=estado,Plan=estado.Estado=="COMPLETADO"?await store.PlanAsync(id,ct):null}); }
+        try { var estado=await store.EstadoAsync(id,ct);return View(new PrimaImportacionViewModel{Id=id,Estado=estado,Plan=estado.Estado=="COMPLETADO"?await store.PlanAsync(id,ct):null}); }
         catch(Exception ex) when(ex is not OperationCanceledException) { Error(ex); return RedirectToAction(nameof(Index)); }
     }
     public async Task<IActionResult> Estado(string id,CancellationToken ct)
     {
-        if(!Enabled)return NotFound();
         try{return Json(await store.EstadoAsync(id,ct));}catch(Exception ex) when(ex is not OperationCanceledException){logger.LogError(ex,"Estado de importación {Id}",id);return StatusCode(503,new{error="No se pudo consultar el progreso. Puede recargar esta página."});}
     }
     [HttpPost,ValidateAntiForgeryToken]
     [SeguridadPermiso(SeguridadMvc.CargarPrimas, SeguridadMvc.Ejecutar)]
     public async Task<IActionResult> Pausar(string id,CancellationToken ct)
     {
-        try{EnsureEnabled();await store.PausarAsync(id,ct);}catch(Exception ex) when(ex is not OperationCanceledException){Error(ex);}
+        try{await store.PausarAsync(id,ct);}catch(Exception ex) when(ex is not OperationCanceledException){Error(ex);}
         return RedirectToAction(nameof(Progreso),new{id});
     }
     [HttpPost,ValidateAntiForgeryToken]
     [SeguridadPermiso(SeguridadMvc.CargarPrimas, SeguridadMvc.Preparar)]
     public async Task<IActionResult> CambiarConfiguracion(string id,CancellationToken ct)
     {
-        try{EnsureEnabled();await store.EditarAsync(id,ct);return RedirectToAction(nameof(Seleccionar),new{id});}
+        try{await store.EditarAsync(id,ct);return RedirectToAction(nameof(Seleccionar),new{id});}
         catch(Exception ex) when(ex is not OperationCanceledException){Error(ex);return RedirectToAction(nameof(Progreso),new{id});}
     }
     [HttpPost,ValidateAntiForgeryToken]
@@ -150,16 +147,12 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     {
         try
         {
-            EnsureEnabled();
-            string? revision = null;
-            if (seguridad.PilotoHabilitado)
-            {
-                var plan = await store.PlanAsync(id, ct) ?? throw new ArgumentException("No existe un plan para reanudar.");
-                if (plan.EliminarPrimasPrevias && !await PuedeEliminarAsync(ct))
-                    return Forbid();
-                revision = Huella(plan);
-            }
-            await store.ReanudarAsync(id, ct, revision);
+            if (SeguridadMvc.UsuarioId(User) is not int actor)
+                return Forbid();
+            var plan = await store.PlanAsync(id, ct) ?? throw new ArgumentException("No existe un plan para reanudar.");
+            if (plan.EliminarPrimasPrevias && !await PuedeEliminarAsync(ct))
+                return Forbid();
+            await store.ReanudarAsync(id, Huella(plan), actor, ct);
         }
         catch(Exception ex) when(ex is not OperationCanceledException){Error(ex);}
         return RedirectToAction(nameof(Progreso),new{id});
@@ -167,7 +160,7 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     [SeguridadPermiso(SeguridadMvc.CargarPrimas, SeguridadMvc.Reporte)]
     public async Task<IActionResult> DescargarInforme(string id,CancellationToken ct)
     {
-        EnsureEnabled();var status=await store.EstadoAsync(id,ct);var plan=await store.PlanAsync(id,ct);
+        var status=await store.EstadoAsync(id,ct);var plan=await store.PlanAsync(id,ct);
         return File(JsonSerializer.SerializeToUtf8Bytes(new{Estado=status,TarifasAnterioresCerradas=plan?.TarifasAnterioresCerradas,Revision=plan is null?null:new{Roles=plan.Roles,Regionales=plan.Regionales,UsuarioDeclarado=plan.Usuario,FechaEfecto=plan.FechaEfecto,CierreAnteriores=plan.FechaEfecto.HasValue,Huella=plan.Documento.Huella,Filas=plan.Documento.Filas.Count},Eliminacion=plan is null?null:new{Activa=plan.EliminarPrimasPrevias,Regionales=plan.EliminarTodasLasRegionales?(object)"TODAS":plan.RegionalesAEliminar,PrimasEliminadas=plan.PrimasEliminadas}},new JsonSerializerOptions{WriteIndented=true}),"application/json",$"primas-{id}.json");
     }
 

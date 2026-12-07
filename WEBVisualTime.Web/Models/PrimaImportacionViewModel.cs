@@ -2,7 +2,7 @@ using WEBVisualTime.Entidades.ImportacionPrimas;
 namespace WEBVisualTime.Web.Models;
 public sealed class PrimaImportacionViewModel
 {
-    public bool Habilitado { get; set; }
+    public bool PuedePreparar { get; set; }
     public List<PrimaEstado> Recientes { get; set; } = [];
     public string Id { get; set; } = "";
     public PrimaDocumento? Documento { get; set; }

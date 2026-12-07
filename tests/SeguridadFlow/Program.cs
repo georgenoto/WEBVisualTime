@@ -24,8 +24,6 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Logging.ClearProviders();
-builder.Configuration["Seguridad:Habilitada"] = "true";
-builder.Configuration["Seguridad:PilotoHabilitado"] = "true";
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options => options.Events.OnRedirectToAccessDenied = context =>
     {
@@ -66,22 +64,21 @@ http.DefaultRequestHeaders.Add("X-Test-Usuario", "101");
 Check((await http.GetAsync("/Seguridad")).StatusCode == HttpStatusCode.Forbidden, "direct URL without permission");
 
 store.Permisos.Add(new("SEGURIDAD", "VER"));
-builder.Configuration["Seguridad:PilotoHabilitado"] = "false";
-var sinPiloto = Sidebar(await http.GetStringAsync("/Seguridad"));
-Check(sinPiloto.Contains("Grupo piloto") && sinPiloto.Contains("Primas desde Oracle") &&
-    !sinPiloto.Contains("Réplica desde Oracle"), "replication permission is enforced with pilot off");
+var sinPermisos = Sidebar(await http.GetStringAsync("/Seguridad"));
+Check(!sinPermisos.Contains("Grupo piloto") && !sinPermisos.Contains("Primas desde Oracle") &&
+    !sinPermisos.Contains("Réplica desde Oracle"), "all options require permission");
 var verReplica = new PermisoSeguridad(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Ver);
 store.Permisos.Add(verReplica);
 Check(Sidebar(await http.GetStringAsync("/Seguridad")).Contains("Réplica desde Oracle"),
-    "granted replication is visible with pilot off");
+    "granted replication is visible without configuration");
 store.Permisos.Remove(verReplica);
-Check(!sinPiloto.Contains("Condiciones desde Oracle") &&
+Check(!sinPermisos.Contains("Condiciones desde Oracle") &&
     (await http.GetAsync("/CargaCondiciones")).StatusCode == HttpStatusCode.Forbidden, "conditions require VER");
 var verCondiciones = new PermisoSeguridad(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ver);
 var prepararCondiciones = new PermisoSeguridad(SeguridadMvc.CargaCondiciones, SeguridadMvc.Preparar);
 store.Permisos.Add(verCondiciones);
 Check(Sidebar(await http.GetStringAsync("/Seguridad")).Contains("Condiciones desde Oracle"),
-    "the conditions menu follows VER with the pilot off");
+    "the conditions menu follows VER");
 Check(!(await http.GetStringAsync("/CargaCondiciones")).Contains("Revisar archivo"),
     "VER alone does not show the upload form");
 Check((await http.PostAsync("/CargaCondiciones/Preparar", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden,
@@ -103,7 +100,6 @@ Check((await http.GetAsync("/CargaCondiciones")).StatusCode == HttpStatusCode.Fo
     (await http.PostAsync("/CargaCondiciones/Preparar", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden,
     "revoking VER denies both viewing and preparing");
 store.Permisos.Remove(prepararCondiciones);
-builder.Configuration["Seguridad:PilotoHabilitado"] = "true";
 var consulta = await http.GetStringAsync("/Seguridad");
 Check(!consulta.Contains("Guardar elemento") && !consulta.Contains("Últimos cambios"), "restricted administration UI");
 Check(!consulta.Contains("<summary class=\"text-white py-2\">Grupo piloto"), "empty menu group hidden");
@@ -137,6 +133,8 @@ using (var error = await PostAsync(token))
 store.SimularTimeout = false;
 
 var modulos = await http.GetStringAsync("/Seguridad?seccion=modulos");
+Check(modulos.Contains("value=\"CARGAR_PRIMAS\"") && modulos.Contains("value=\"VER_PRIMAS\"") &&
+    modulos.Contains("value=\"TABLAS_INSUDB\""), "legacy modules are available in Security");
 Check(modulos.Contains("Guardar módulo") && modulos.Contains("value=\"ACTIONS\"") && !modulos.Contains("Guardar rol"),
     "module registration uses known catalog screens");
 var guardado = await http.PostAsync("/Seguridad/GuardarVista", new FormUrlEncodedContent(new Dictionary<string, string>
@@ -161,6 +159,7 @@ Check((await http.GetAsync("/ACTIONS/Create")).StatusCode == HttpStatusCode.OK, 
 store.Vista = null;
 store.Permisos.Remove(new("ACTIONS", "VER"));
 store.Permisos.Remove(new("ACTIONS", "CREAR"));
+Check((await http.GetAsync("/ACTIONS")).StatusCode == HttpStatusCode.Forbidden, "an unregistered catalog does not grant access by default");
 store.CatalogoInsudb = true;
 Check((await http.GetAsync("/ACTIONS")).StatusCode == HttpStatusCode.Forbidden, "global scope protects a catalog without an individual registration");
 Check(!Sidebar(await http.GetStringAsync("/Seguridad")).Contains("id=\"collapseInsudb\""), "legacy INSUDB group hidden without global read");
@@ -172,6 +171,7 @@ Check((await http.PostAsync("/ACTIONS/Create", new FormUrlEncodedContent([]))).S
     "global read does not authorize a direct write");
 store.Vista = new("ACTIONS", "Acciones", false);
 Check((await http.GetAsync("/ACTIONS")).StatusCode == HttpStatusCode.Forbidden, "deactivated catalog denies global read");
+Check(!Sidebar(await http.GetStringAsync("/Seguridad")).Contains("href=\"/ACTIONS\""), "deactivated catalog is hidden from the global menu");
 store.Vista = new("ACTIONS", "Acciones");
 store.Permisos.Add(new("ACTIONS", "CREAR"));
 Check((await http.GetAsync("/ACTIONS/Create")).StatusCode == HttpStatusCode.OK, "catalog-specific write combines with global read");
@@ -256,6 +256,8 @@ sealed class FakeSeguridadStore : ISeguridadStore
             [], new HashSet<PermisoSeguridad>(), [], menu, []));
     public Task<bool?> EstadoVistaAsync(string vista, CancellationToken ct) =>
         Task.FromResult(vista == SeguridadMvc.TablasInsudb ? CatalogoInsudb : Vista?.Codigo == vista ? Vista.Activo : null);
+    public Task<IReadOnlySet<string>> VistasInactivasAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<string>>(Vista is { Activo: false } inactiva ? new HashSet<string> { inactiva.Codigo } : new HashSet<string>());
     public Task GuardarVistaAsync(int actor, VistaSeguridad vista, IReadOnlyList<string> acciones, CancellationToken ct)
     {
         Actor = actor;
@@ -266,7 +268,7 @@ sealed class FakeSeguridadStore : ISeguridadStore
     public Task GuardarRolAsync(int actor, RolSeguridad rol, CancellationToken ct)
     {
         if (SimularTimeout)
-            throw new TimeoutException();
+            throw new CambioSeguridadException(FalloCambioSeguridad.TiempoAgotado, new TimeoutException());
         Actor = actor;
         return Task.CompletedTask;
     }

@@ -6,11 +6,20 @@ public interface ISeguridadStore
     Task<IReadOnlyList<MenuSeguridad>> MenuAsync(CancellationToken ct);
     Task<CatalogoSeguridad> CatalogoAsync(string rol, CancellationToken ct);
     Task<bool?> EstadoVistaAsync(string vista, CancellationToken ct);
+    Task<IReadOnlySet<string>> VistasInactivasAsync(CancellationToken ct);
     Task GuardarRolAsync(int actor, RolSeguridad rol, CancellationToken ct);
     Task GuardarVistaAsync(int actor, VistaSeguridad vista, IReadOnlyList<string> acciones, CancellationToken ct);
     Task AsignarPermisoAsync(int actor, string rol, PermisoSeguridad permiso, bool conceder, CancellationToken ct);
     Task AsignarRolAsync(int actor, string rol, int userId, bool activo, CancellationToken ct);
     Task GuardarMenuAsync(int actor, MenuSeguridad item, CancellationToken ct);
+}
+
+public enum FalloCambioSeguridad { Ocupado, SinPermisoDeEscritura, TiempoAgotado, Almacenamiento }
+
+public sealed class CambioSeguridadException(FalloCambioSeguridad motivo, Exception causa)
+    : Exception("No se pudo guardar el cambio de seguridad.", causa)
+{
+    public FalloCambioSeguridad Motivo { get; } = motivo;
 }
 
 public readonly record struct PermisoSeguridad(string Vista, string Accion);

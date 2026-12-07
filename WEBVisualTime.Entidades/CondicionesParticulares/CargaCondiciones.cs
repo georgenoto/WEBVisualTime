@@ -35,7 +35,7 @@ public static class VigenciasCondiciones
     }
 }
 
-public sealed class CargaCondicionesRechazadaException(string mensaje) : Exception(mensaje);
+public sealed class CargaCondicionesRechazadaException(string mensaje, Exception? causa = null) : Exception(mensaje, causa);
 
 public interface ICargaCondicionesStore
 {

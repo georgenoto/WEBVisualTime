@@ -49,8 +49,19 @@ public static class SeguridadMvc
         .ToDictionary(nombre => nombre.ToUpperInvariant(), StringComparer.Ordinal);
 
     public static IEnumerable<string> CatalogosDisponibles => Catalogos.Keys.Order(StringComparer.Ordinal);
+    public static IEnumerable<string> ModulosDisponibles => Rutas.Keys.Append(TablasInsudb).Concat(Catalogos.Keys);
     public static string? Controlador(string vista) => Rutas.GetValueOrDefault(vista) ?? Catalogos.GetValueOrDefault(vista);
     public static bool EsCatalogo(string vista) => Catalogos.ContainsKey(vista);
+
+    public static IReadOnlyList<string> AccionesModulo(string vista) => vista switch
+    {
+        Seguridad => [Ver, Administrar],
+        CargarPrimas => [Ver, Preparar, Ejecutar, Reporte, EliminarPrimas],
+        VerPrimas or TablasInsudb => [Ver],
+        ReplicarBeneficios or CargaCondiciones => [Ver, Preparar, Ejecutar, Reporte],
+        _ when EsCatalogo(vista) => AccionesCatalogo,
+        _ => []
+    };
 
     public static string? AccionCatalogo(string nombre, string metodo) => (nombre, metodo) switch
     {
@@ -77,18 +88,10 @@ public static class SeguridadMvc
         services.AddScoped<IAuthorizationHandler, SeguridadPermisoHandler>();
         return services.AddAuthorization(options =>
         {
-            Registrar(Seguridad, Ver, Administrar);
-            Registrar(CargarPrimas, Ver, Preparar, Ejecutar, Reporte, EliminarPrimas);
-            Registrar(VerPrimas, Ver);
-            Registrar(ReplicarBeneficios, Ver, Preparar, Ejecutar, Reporte);
-            Registrar(CargaCondiciones, Ver, Preparar, Ejecutar, Reporte);
-
-            void Registrar(string vista, params string[] acciones)
-            {
-                foreach (var accion in acciones)
+            foreach (var vista in Rutas.Keys)
+                foreach (var accion in AccionesModulo(vista))
                     options.AddPolicy(Politica(vista, accion), policy => policy.RequireAuthenticatedUser()
                         .AddRequirements(new SeguridadPermisoRequisito(new(vista, accion))));
-            }
         });
     }
 }
@@ -109,37 +112,23 @@ public sealed class SeguridadPermisoHandler(SeguridadAcceso acceso)
     }
 }
 
-public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStore store, ILogger<SeguridadAcceso> logger)
+public sealed class SeguridadAcceso(ISeguridadStore store, ILogger<SeguridadAcceso> logger)
 {
-    public bool AdministracionHabilitada => configuration.GetValue<bool>("Seguridad:Habilitada");
-    public bool PilotoHabilitado => configuration.GetValue<bool>("Seguridad:PilotoHabilitado");
-    public bool MenuDinamico => AdministracionHabilitada || PilotoHabilitado;
-
     private Task<IReadOnlySet<PermisoSeguridad>>? permisos;
     private int? usuarioConsultado;
-    private Task<bool?>? estadoInsudb;
 
-    public async Task<bool> PermiteAsync(ClaimsPrincipal usuario, PermisoSeguridad permiso, CancellationToken ct)
-    {
-        if (usuario.Identity?.IsAuthenticated != true)
-            return false;
-        if (permiso.Vista == SeguridadMvc.Seguridad && !AdministracionHabilitada)
-            return false;
-        if (permiso.Vista is not (SeguridadMvc.Seguridad or SeguridadMvc.ReplicarBeneficios or SeguridadMvc.CargaCondiciones) && !PilotoHabilitado)
-            return true;
-
-        return SeguridadMvc.UsuarioId(usuario) is int id &&
+    public async Task<bool> PermiteAsync(ClaimsPrincipal usuario, PermisoSeguridad permiso, CancellationToken ct) =>
+        usuario.Identity?.IsAuthenticated == true && SeguridadMvc.UsuarioId(usuario) is int id &&
             (await PermisosAsync(id, ct)).Contains(permiso);
-    }
 
     public async Task<IReadOnlyList<NodoSeguridad>> MenuAsync(ClaimsPrincipal usuario, CancellationToken ct)
     {
-        if (!MenuDinamico || usuario.Identity?.IsAuthenticated != true ||
+        if (usuario.Identity?.IsAuthenticated != true ||
             SeguridadMvc.UsuarioId(usuario) is not int id)
             return [];
 
         var concedidos = await PermisosAsync(id, ct);
-        if (PilotoHabilitado && concedidos.Count == 0)
+        if (concedidos.Count == 0)
             return [];
 
         try
@@ -158,10 +147,7 @@ public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStor
                         continue;
                     if (item.Vista is { } vista)
                     {
-                        var habilitada = vista != SeguridadMvc.Seguridad || AdministracionHabilitada;
-                        var requierePermiso = vista is SeguridadMvc.Seguridad or SeguridadMvc.ReplicarBeneficios or SeguridadMvc.CargaCondiciones || PilotoHabilitado;
-                        if (habilitada && SeguridadMvc.Controlador(vista) is { } controlador &&
-                            (!requierePermiso || PuedeVer(concedidos, vista)))
+                        if (SeguridadMvc.Controlador(vista) is { } controlador && PuedeVer(concedidos, vista))
                             resultado.Add(new(item, controlador, []));
                     }
                     else if (ArmarMenu(item.Codigo) is { Count: > 0 } hijos)
@@ -179,23 +165,20 @@ public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStor
         }
     }
 
-    public async Task<bool> MostrarInsudbAsync(ClaimsPrincipal usuario, CancellationToken ct)
+    public async Task<IReadOnlyList<string>> CatalogosInsudbAsync(ClaimsPrincipal usuario, CancellationToken ct)
     {
-        if (usuario.Identity?.IsAuthenticated != true)
-            return false;
-        if (!PilotoHabilitado)
-            return true;
+        if (!await PermiteAsync(usuario, new(SeguridadMvc.TablasInsudb, SeguridadMvc.Ver), ct))
+            return [];
 
         try
         {
-            var registro = await EstadoInsudbAsync(ct);
-            return registro is null || registro.Value &&
-                await PermiteAsync(usuario, new(SeguridadMvc.TablasInsudb, SeguridadMvc.Ver), ct);
+            var inactivos = await store.VistasInactivasAsync(ct);
+            return SeguridadMvc.CatalogosDisponibles.Where(codigo => !inactivos.Contains(codigo)).ToArray();
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is DbException or TimeoutException)
         {
             logger.LogWarning(ex, "No se pudo verificar el acceso al menú del catálogo INSUDB.");
-            return false;
+            return [];
         }
     }
 
@@ -203,15 +186,9 @@ public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStor
     {
         if (usuario.Identity?.IsAuthenticated != true || SeguridadMvc.UsuarioId(usuario) is not int id)
             return false;
-        if (!PilotoHabilitado)
-            return true;
-
         try
         {
-            var general = await EstadoInsudbAsync(ct);
             var particular = await store.EstadoVistaAsync(vista, ct);
-            if (general is null && particular is null)
-                return true;
             if (particular == false || accion is null)
                 return false;
 
@@ -225,9 +202,6 @@ public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStor
             return false;
         }
     }
-
-    private Task<bool?> EstadoInsudbAsync(CancellationToken ct) =>
-        estadoInsudb ??= store.EstadoVistaAsync(SeguridadMvc.TablasInsudb, ct);
 
     private static bool PuedeVer(IReadOnlySet<PermisoSeguridad> concedidos, string vista) =>
         concedidos.Contains(new(vista, SeguridadMvc.Ver)) ||
@@ -259,7 +233,7 @@ public sealed class SeguridadCatalogoFilter(SeguridadAcceso acceso)
 {
     public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
-        if (!acceso.PilotoHabilitado || context.ActionDescriptor is not ControllerActionDescriptor action ||
+        if (context.ActionDescriptor is not ControllerActionDescriptor action ||
             action.ControllerTypeInfo.Namespace != "WEBVisualTime.Web.Insudb.Controllers")
             return;
 

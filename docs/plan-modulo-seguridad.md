@@ -52,9 +52,9 @@ El script inicial valida en FrontOffice la cuenta `58793`, `gnoto@nacionalseguro
 
 Repetir el arranque para la cuenta configurada conserva el estado actual, incluso si el rol fue revocado posteriormente. Si el arranque ya registró otro `USERID`, el script detiene la ejecución. El alta inicial se confirma en una sola transacción. Ejecutar el DDL de creación una sola vez por entorno. Oracle confirma cada creación de objeto de forma implícita. Si falla durante la instalación, revisar con el DBA qué objetos quedaron creados antes de continuar. [Control de errores de SQL*Plus](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqpug/using-substitution-variables-sqlplus.html)
 
-## Activación de la primera entrega
+## Habilitación desde Seguridad
 
-Una vez instaladas las tablas, los permisos Oracle y el administrador en QA, habilitar la administración con `Seguridad__Habilitada=true`, iniciar sesión como `e_gnoto` y abrir **Seguridad**. La gestión está organizada en seis secciones.
+Una vez instaladas las tablas, los permisos Oracle y el administrador en QA, iniciar sesión con una cuenta que tenga `SEGURIDAD:VER` y `SEGURIDAD:ADMINISTRAR`. La gestión está organizada en seis secciones.
 
 | Sección | Uso |
 |---|---|
@@ -65,13 +65,18 @@ Una vez instaladas las tablas, los permisos Oracle y el administrador en QA, hab
 | Menú | Crear grupos y enlaces, moverlos y ajustar su orden. |
 | Auditoría | Consultar los últimos cambios y su responsable. |
 
-El catálogo de vistas y acciones del piloto se carga con el script inicial. Para colocar otro catálogo en un grupo, registrarlo primero en **Módulos** y después crear su enlace en **Menú**.
+El script inicial carga los módulos base. Para colocar un catálogo en un grupo, registrarlo primero en **Módulos** y después crear su enlace en **Menú**.
 
 La conexión usa `ConnectionStrings__DefaultConnection` de forma predeterminada. Configure `ConnectionStrings__Seguridad` si se utiliza una cuenta Oracle separada. Si se utiliza una cuenta distinta de `INSUDB`, concederle los mismos privilegios de objeto sobre las tablas `TIMETMP.NSB_SEG_*` y lectura sobre `FRONTOFFICE.USERMEMBER` para mostrar usuarios asignados y comprobar que quede un administrador habilitado.
 
-El menú configurado en Oracle se muestra al habilitar la administración. Con `Seguridad__PilotoHabilitado=false`, los enlaces activos de **Cargar Primas** y **Ver Primas** están disponibles durante la configuración. Los enlaces **Seguridad** y **Replicar Tabla de Beneficios** requieren su permiso `VER`.
+La vista activa y los permisos vigentes controlan el acceso directo y los enlaces configurados en **Menú**. `VER` da acceso al módulo y cada operación requiere su propio permiso. Una revocación se aplica en la siguiente solicitud. Si la aplicación no puede consultar los permisos, deniega el acceso.
 
-Con la matriz revisada y los roles asignados, activar `Seguridad__PilotoHabilitado=true` para aplicar los permisos a **Cargar Primas**, **Ver Primas** y los catálogos registrados en **Módulos**. Las opciones de administración y piloto están deshabilitadas de manera predeterminada. La consulta de permisos se realiza por solicitud, por lo que una revocación se aplica en la siguiente solicitud de la sesión.
+## Actualización de un ambiente existente
+
+1. Confirmar en el ambiente que haya una cuenta con `SEGURIDAD:VER` y `SEGURIDAD:ADMINISTRAR`. Desde **Seguridad**, revisar y asignar por rol los permisos de `CARGAR_PRIMAS`, `VER_PRIMAS` y los catálogos que usa cada equipo. Revisar también los enlaces activos del menú. Las cuentas que usaban el acceso anterior por defecto requieren concesiones explícitas.
+2. Una vez que terminen las publicaciones en curso, detener las instancias de la versión anterior. Aplicar [la migración de la cola de Primas](../scripts/oracle-primas-confirmado-por.sql) como `TIMETMP` y verificar los permisos de la cuenta de conexión. La columna añadida permite registrar el `USERID` que autoriza cada lote. Las instalaciones nuevas la incluyen en el DDL de Primas.
+3. Desplegar en QA y probar con una cuenta administradora, una de consulta y una operadora. Comprobar acceso por menú y URL, carga, confirmación, reanudación, informe y revocación. Los planes que eliminan primas requieren además `ELIMINAR_PRIMAS_VIGENTES`.
+4. Para los lotes que quedaron en cola o en preparación antes del cambio, un operador autorizado debe usar **Pausar preparación** y luego **Reanudar carga**. Se conservan los segmentos preparados y el nuevo intento registra el `USERID` que lo autoriza. Si la cuenta pierde un permiso requerido después de confirmar, el trabajador deja pendiente el siguiente segmento o publicación.
 
 La réplica aplica sus permisos en todo momento. `VER` habilita el enlace, el historial, el detalle y el progreso. `PREPARAR` habilita crear y editar la revisión. `EJECUTAR` habilita confirmar la réplica y gestionar el avance. `REPORTE` habilita la descarga del informe. Las tablas de control deben estar accesibles en Oracle para que la pantalla y el proceso de cola puedan operar.
 
@@ -79,4 +84,4 @@ La réplica aplica sus permisos en todo momento. `VER` habilita el enlace, el hi
 
 El script `scripts/oracle-seguridad-tablas-insudb.sql` registra el rol **Tablas_Insudb** y le concede `TABLAS_INSUDB:VER`. Ese permiso cubre la consulta de todos los catálogos MVC del bloque **INSUDB**, incluidos los que se incorporen después. Los permisos de creación, edición, actualización y eliminación se asignan a cada catálogo en **Permisos**.
 
-Ejecute el script como `INSUDB` después del alta del administrador. El rol queda disponible en **Seguridad → Usuarios** para asignarlo por `USERID`. Con el piloto apagado, puede preparar las asignaciones antes de aplicar la restricción. Con el piloto activo y el alcance instalado, el grupo completo **INSUDB** aparece a quienes tienen `TABLAS_INSUDB:VER`. Las concesiones sobre catálogos específicos permiten acceder por URL y mediante los enlaces configurados en el menú dinámico. Un catálogo desactivado se rechaza al abrirlo.
+Ejecute el script como `INSUDB` después del alta del administrador. El rol queda disponible en **Seguridad → Usuarios** para asignarlo por `USERID`. El grupo **INSUDB** muestra los catálogos disponibles a quienes tienen `TABLAS_INSUDB:VER`. Las concesiones sobre catálogos específicos permiten acceder por URL y mediante los enlaces configurados en **Menú**. Un catálogo desactivado queda oculto y rechaza el acceso directo.

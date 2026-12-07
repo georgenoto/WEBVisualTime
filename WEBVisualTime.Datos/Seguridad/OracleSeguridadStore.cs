@@ -64,6 +64,13 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
         return estados.SingleOrDefault();
     }
 
+    public async Task<IReadOnlySet<string>> VistasInactivasAsync(CancellationToken ct)
+    {
+        using var connection = await AbrirAsync(ct);
+        return (await ConsultarAsync(connection, "SELECT CODIGO FROM TIMETMP.NSB_SEG_VISTA WHERE ACTIVO = 0",
+            r => r.GetString(0), ct)).ToHashSet(StringComparer.Ordinal);
+    }
+
     public async Task<CatalogoSeguridad> CatalogoAsync(string rol, CancellationToken ct)
     {
         using var connection = await AbrirAsync(ct);
@@ -304,11 +311,17 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
             etapa = "confirmar la transacción";
             transaction.Commit();
         }
-        catch (Exception ex) when (ex is DbException or TimeoutException)
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is DbException or TimeoutException)
         {
-            logger.LogWarning("Oracle interrumpió {Evento} al {Etapa}. Duración de la transacción: {Milisegundos} ms.",
+            logger.LogWarning(ex, "Oracle interrumpió {Evento} al {Etapa}. Duración de la transacción: {Milisegundos} ms.",
                 evento, etapa, duracion.ElapsedMilliseconds);
-            throw;
+            throw new CambioSeguridadException(ex switch
+            {
+                OracleException { Number: 54 or 30006 } => FalloCambioSeguridad.Ocupado,
+                OracleException { Number: 1031 } => FalloCambioSeguridad.SinPermisoDeEscritura,
+                OracleException { Number: 1013 } or TimeoutException => FalloCambioSeguridad.TiempoAgotado,
+                _ => FalloCambioSeguridad.Almacenamiento
+            }, ex);
         }
     }
 

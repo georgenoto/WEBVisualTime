@@ -1,7 +1,5 @@
-using System.Data.Common;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
-using Oracle.ManagedDataAccess.Client;
 using WEBVisualTime.Entidades.Seguridad;
 using WEBVisualTime.Servicios.Autenticacion;
 using WEBVisualTime.Web.Infrastructure;
@@ -43,14 +41,8 @@ public sealed class SeguridadController(ISeguridadStore store, SeguridadAcceso a
     public Task<IActionResult> GuardarVista(string? vista, string? nombre, bool activo, CancellationToken ct) =>
         CambiarAsync("modulos", null, actor =>
         {
-            if (Codigo(vista) is not { } codigo || SeguridadMvc.Controlador(codigo) is null)
+            if (Codigo(vista) is not { } codigo || SeguridadMvc.AccionesModulo(codigo) is not { Count: > 0 } acciones)
                 throw new ArgumentException("Seleccione un módulo disponible en WEBVisualTime.");
-            IReadOnlyList<string> acciones = codigo switch
-            {
-                SeguridadMvc.CargaCondiciones => [SeguridadMvc.Ver, SeguridadMvc.Preparar, SeguridadMvc.Ejecutar, SeguridadMvc.Reporte],
-                _ when SeguridadMvc.EsCatalogo(codigo) => SeguridadMvc.AccionesCatalogo,
-                _ => []
-            };
             return store.GuardarVistaAsync(actor, new(codigo, Texto(nombre, 100, "nombre"), activo), acciones, ct);
         }, vista: vista);
 
@@ -118,15 +110,15 @@ public sealed class SeguridadController(ISeguridadStore store, SeguridadAcceso a
         catch (ArgumentException ex) { TempData["SeguridadError"] = ex.Message; }
         catch (UnauthorizedAccessException) { return Forbid(); }
         catch (FrontOfficeUnavailableException) { TempData["SeguridadError"] = "No se pudo consultar la cuenta en FrontOffice."; }
-        catch (Exception ex) when (ex is DbException or TimeoutException)
+        catch (CambioSeguridadException ex)
         {
             logger.LogError(ex, "No se pudo guardar un cambio de seguridad en {Seccion}. Referencia {TraceId}",
                 seccion, HttpContext.TraceIdentifier);
-            TempData["SeguridadError"] = ex switch
+            TempData["SeguridadError"] = ex.Motivo switch
             {
-                OracleException { Number: 54 or 30006 } => "Otra sesión está guardando cambios de seguridad. Intente nuevamente.",
-                OracleException { Number: 1031 } => "La cuenta Oracle de WEBVisualTime necesita permisos de escritura en las tablas de seguridad.",
-                OracleException { Number: 1013 } or TimeoutException =>
+                FalloCambioSeguridad.Ocupado => "Otra sesión está guardando cambios de seguridad. Intente nuevamente.",
+                FalloCambioSeguridad.SinPermisoDeEscritura => "La cuenta Oracle de WEBVisualTime necesita permisos de escritura en las tablas de seguridad.",
+                FalloCambioSeguridad.TiempoAgotado =>
                     $"Oracle agotó el tiempo para guardar el cambio. Referencia {HttpContext.TraceIdentifier}.",
                 _ => $"Oracle no pudo guardar el cambio. Referencia {HttpContext.TraceIdentifier}."
             };

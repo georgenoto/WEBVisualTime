@@ -25,7 +25,10 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     });
 var permisos = DispatchProxy.Create<ISeguridadStore, SeguridadDePrueba>();
 builder.Services.AddSingleton(permisos);
-var concesiones = ((SeguridadDePrueba)permisos).Permisos;
+var seguridad = (SeguridadDePrueba)permisos;
+var concesiones = seguridad.Permisos;
+seguridad.Menu.Add(new("MENU_REPL_BENEFICIOS", null, SeguridadMvc.ReplicarBeneficios,
+    "Replicar Tabla de Beneficios", null, 10, true));
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var store=new FakeStore();builder.Services.AddSingleton<IReplicaBeneficiosStore>(store);
@@ -63,7 +66,7 @@ var estado = ruta + "/Estado/" + FakeStore.Id;
 var informe = ruta + "/Informe/" + FakeStore.Id;
 await store.ColaConsultada.Task.WaitAsync(TimeSpan.FromSeconds(10));
 Check(store.ColaConsultada.Task.IsCompletedSuccessfully, "Worker checks persistent queue without a feature flag");
-Check((await http.GetAsync(ruta)).StatusCode == HttpStatusCode.Forbidden, "Index requires VER even with pilot off");
+Check((await http.GetAsync(ruta)).StatusCode == HttpStatusCode.Forbidden, "Index requires VER");
 Check((await http.GetAsync(detalle)).StatusCode == HttpStatusCode.Forbidden, "Detail requires VER");
 Check((await http.GetAsync(estado)).StatusCode == HttpStatusCode.Forbidden, "Progress requires VER");
 concesiones.Add(leer);

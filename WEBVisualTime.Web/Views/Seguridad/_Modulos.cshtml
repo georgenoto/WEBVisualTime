@@ -3,7 +3,7 @@
 @{
     var seleccionado = Model.Catalogo.Vistas.FirstOrDefault(x => x.Codigo == Model.Vista);
     var registrados = Model.Catalogo.Vistas.Select(x => x.Codigo).ToHashSet();
-    var disponibles = SeguridadMvc.CatalogosDisponibles.Append(SeguridadMvc.CargaCondiciones)
+    var disponibles = SeguridadMvc.ModulosDisponibles
         .Where(codigo => !registrados.Contains(codigo)).Order(StringComparer.Ordinal).ToArray();
 }
 <div class="row g-4">
@@ -18,7 +18,7 @@
                     <td>@vista.Nombre <small class="text-muted d-block">@vista.Codigo</small></td>
                     <td>@(vista.Activo ? "Activo" : "Inactivo")</td>
                     <td>
-                        @if (Model.PuedeAdministrar && SeguridadMvc.Controlador(vista.Codigo) is not null)
+                        @if (Model.PuedeAdministrar && SeguridadMvc.AccionesModulo(vista.Codigo).Count > 0)
                         {
                             <a asp-action="Index" asp-route-seccion="modulos" asp-route-vista="@vista.Codigo">Editar</a>
                         }

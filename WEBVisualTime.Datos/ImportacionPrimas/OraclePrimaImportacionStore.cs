@@ -5,10 +5,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Oracle.ManagedDataAccess.Client;
 using WEBVisualTime.Entidades.ImportacionPrimas;
+using WEBVisualTime.Entidades.Seguridad;
 
 namespace WEBVisualTime.Datos.ImportacionPrimas;
 
-public sealed class OraclePrimaImportacionStore(AppDbContext db, ILogger<OraclePrimaImportacionStore> logger) : IPrimaImportacionStore
+public sealed class OraclePrimaImportacionStore(AppDbContext db, ISeguridadStore seguridad,
+    ILogger<OraclePrimaImportacionStore> logger) : IPrimaImportacionStore
 {
     const string Jobs = "TIMETMP.NSB_TEMP_PRIMA_IMPORT";
     const string Stage = "TIMETMP.NSB_TEMP_PRIMA_STAGE";
@@ -103,24 +105,19 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ILogger<OracleP
             }
         }
     }
-    public async Task EncolarAsync(string id, string revision, CancellationToken ct)
+    public async Task EncolarAsync(string id, string revision, int confirmadoPor, CancellationToken ct)
     {
         Id(id); using var c = await Open(ct);
         // Frozen plan and status transition are committed together by this single statement.
-        var changed = await Execute(c, $"UPDATE {Jobs} SET ESTADO='EN_COLA',ERROR=NULL WHERE ID=:id AND ESTADO='REVISADO' AND PLAN_HASH=:hash", ct, ("id", id), ("hash",revision));
+        var changed = await Execute(c, $"UPDATE {Jobs} SET ESTADO='EN_COLA',ERROR=NULL,CONFIRMADO_POR=:actor WHERE ID=:id AND ESTADO='REVISADO' AND PLAN_HASH=:hash", ct, ("id", id), ("hash",revision), ("actor", confirmadoPor));
         if (changed == 0 && await Count(c,$"SELECT COUNT(*) FROM {Jobs} WHERE ID=:id AND PLAN_HASH=:hash AND ESTADO IN ('EN_COLA','PREPARANDO','COMPLETADO')",ct,("id",id),("hash",revision))==0)
             throw new ArgumentException("La revisión cambió. Vuelva a revisar antes de confirmar.");
     }
-    public async Task ReanudarAsync(string id, CancellationToken ct, string? revision = null)
+    public async Task ReanudarAsync(string id, string revision, int confirmadoPor, CancellationToken ct)
     {
         Id(id); using var c = await Open(ct);
-        var sql = $"UPDATE {Jobs} SET ESTADO='EN_COLA',ERROR=NULL WHERE ID=:id AND ESTADO IN ('ERROR','PAUSADO')";
-        if (revision is null)
-        {
-            await Execute(c, sql, ct, ("id", id));
-            return;
-        }
-        if (await Execute(c, sql + " AND PLAN_HASH=:hash", ct, ("id", id), ("hash", revision)) == 0)
+        var sql = $"UPDATE {Jobs} SET ESTADO='EN_COLA',ERROR=NULL,CONFIRMADO_POR=:actor WHERE ID=:id AND ESTADO IN ('ERROR','PAUSADO') AND PLAN_HASH=:hash";
+        if (await Execute(c, sql, ct, ("id", id), ("hash", revision), ("actor", confirmadoPor)) == 0)
             throw new ArgumentException("La operación o su revisión cambió. Recargue antes de reanudar.");
     }
     public async Task PausarAsync(string id,CancellationToken ct)
@@ -137,7 +134,7 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ILogger<OracleP
             if(state is not ("ERROR" or "PAUSADO"))throw new ArgumentException("Solo puede cambiar una importación con error o pausada. Las importaciones completadas no se modifican.");
         }
         await Execute(c,$"DELETE FROM {Stage} WHERE IMPORT_ID=:id",ct,("id",id));
-        await Execute(c,$"UPDATE {Jobs} SET ESTADO='BORRADOR',PLAN_HASH=NULL,PREPARADOS=0,TOTAL=0,INSERTADOS=0,EXISTENTES=0,ERROR=NULL WHERE ID=:id",ct,("id",id));
+        await Execute(c,$"UPDATE {Jobs} SET ESTADO='BORRADOR',PLAN_HASH=NULL,CONFIRMADO_POR=NULL,PREPARADOS=0,TOTAL=0,INSERTADOS=0,EXISTENTES=0,ERROR=NULL WHERE ID=:id",ct,("id",id));
         tx.Commit();
     }
     static PrimaEstado ReadEstado(System.Data.Common.DbDataReader r) => new(r.GetString(0),r.GetString(1),r.GetString(2),Convert.ToInt64(r.GetValue(3)),Convert.ToInt64(r.GetValue(4)),Convert.ToInt64(r.GetValue(5)),Convert.ToInt64(r.GetValue(6)),r.IsDBNull(7)?null:r.GetString(7),r.GetDateTime(8));
@@ -155,19 +152,30 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ILogger<OracleP
     public async Task<bool> ProcesarSiguienteAsync(CancellationToken ct)
     {
         using var c = await Open(ct); var ids = new List<string>();
-        using (var cmd = Command(c, $"SELECT ID FROM {Jobs} WHERE ESTADO IN ('EN_COLA','PREPARANDO') ORDER BY CREADO FETCH FIRST 20 ROWS ONLY"))
+        using (var cmd = Command(c, $"SELECT ID FROM {Jobs} WHERE ESTADO IN ('EN_COLA','PREPARANDO') AND CONFIRMADO_POR IS NOT NULL ORDER BY CREADO,ID"))
         using (var r = await cmd.ExecuteReaderAsync(ct)) { while (await r.ReadAsync(ct)) ids.Add(r.GetString(0)); }
         foreach (var id in ids)
         {
             using var tx = c.BeginTransaction();
+            var consultandoPermisos = false;
             try
             {
-                PrimaPlan plan; long start;
-                using (var cmd = Command(c, $"SELECT PLAN,PREPARADOS FROM {Jobs} WHERE ID=:id AND ESTADO IN ('EN_COLA','PREPARANDO') FOR UPDATE NOWAIT", ("id", id)))
+                PrimaPlan plan; long start; int actor;
+                using (var cmd = Command(c, $"SELECT PLAN,PREPARADOS,CONFIRMADO_POR FROM {Jobs} WHERE ID=:id AND ESTADO IN ('EN_COLA','PREPARANDO') AND CONFIRMADO_POR IS NOT NULL FOR UPDATE NOWAIT", ("id", id)))
                 using (var r = await cmd.ExecuteReaderAsync(ct))
                 {
                     if (!await r.ReadAsync(ct)) { tx.Rollback(); continue; }
-                    plan = JsonSerializer.Deserialize<PrimaPlan>(r.GetString(0))!; start = Convert.ToInt64(r.GetValue(1));
+                    plan = JsonSerializer.Deserialize<PrimaPlan>(r.GetString(0))!; start = Convert.ToInt64(r.GetValue(1)); actor = r.GetInt32(2);
+                }
+                consultandoPermisos = true;
+                var permisos = await seguridad.PermisosAsync(actor, ct);
+                consultandoPermisos = false;
+                if (!permisos.Contains(new("CARGAR_PRIMAS", "VER")) ||
+                    !permisos.Contains(new("CARGAR_PRIMAS", "EJECUTAR")) ||
+                    plan.EliminarPrimasPrevias && !permisos.Contains(new("CARGAR_PRIMAS", "ELIMINAR_PRIMAS_VIGENTES")))
+                {
+                    tx.Rollback();
+                    continue;
                 }
                 if (start < plan.Total)
                 {
@@ -178,9 +186,9 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ILogger<OracleP
                 else await Publish(c, id, plan, ct);
                 tx.Commit(); return true;
             }
-            catch (OracleException ex) when (ex.Number == 54) { tx.Rollback(); /* Another worker/publication owns the lock. */ }
+            catch (OracleException ex) when (!consultandoPermisos && ex.Number == 54) { tx.Rollback(); /* Another worker/publication owns the lock. */ }
             catch (OperationCanceledException) { tx.Rollback(); throw; }
-            catch (Exception ex)
+            catch (Exception ex) when (!consultandoPermisos)
             {
                 logger.LogError(ex,"Error de importación de primas {ImportacionId}",id);
                 tx.Rollback();
