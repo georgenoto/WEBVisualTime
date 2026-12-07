@@ -1,5 +1,6 @@
 using Oracle.ManagedDataAccess.Client;
 using WEBVisualTime.Entidades.CondicionesParticulares;
+using WEBVisualTime.Entidades.Seguridad;
 
 namespace WEBVisualTime.Web.Infrastructure;
 
@@ -8,8 +9,6 @@ public sealed class CargaCondicionesWorker(CargaCondicionesArchivos archivos, IS
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        if (!archivos.Habilitada)
-            return;
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         do
         {
@@ -48,9 +47,15 @@ public sealed class CargaCondicionesWorker(CargaCondicionesArchivos archivos, IS
             DateTimeOffset.UtcNow - intento < TimeSpan.FromSeconds(30))
             return;
 
+        using var scope = scopes.CreateScope();
+        var seguridad = scope.ServiceProvider.GetRequiredService<ISeguridadStore>();
+        var permisos = await seguridad.PermisosAsync(actor, ct);
+        if (!permisos.Contains(new(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ver)) ||
+            !permisos.Contains(new(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ejecutar)))
+            return;
+
         lote = lote with { Estado = EstadoCargaCondiciones.Publicando, Actualizado = DateTimeOffset.UtcNow, Mensaje = null };
         await archivos.GuardarAsync(lote, ct);
-        using var scope = scopes.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<ICargaCondicionesStore>();
         try
         {

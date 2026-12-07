@@ -16,7 +16,7 @@ public sealed class CargaCondicionesController(CargaCondicionesArchivos archivos
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct)
     {
-        if (!archivos.Habilitada || SeguridadMvc.UsuarioId(User) is not int usuario)
+        if (SeguridadMvc.UsuarioId(User) is not int usuario)
             return NotFound();
 
         var lotes = new List<LoteCondiciones>();
@@ -38,7 +38,7 @@ public sealed class CargaCondicionesController(CargaCondicionesArchivos archivos
     [SeguridadPermiso(SeguridadMvc.CargaCondiciones, SeguridadMvc.Preparar)]
     public async Task<IActionResult> Preparar(IFormFile? archivo, CancellationToken ct)
     {
-        if (!archivos.Habilitada || SeguridadMvc.UsuarioId(User) is not int usuario)
+        if (SeguridadMvc.UsuarioId(User) is not int usuario)
             return NotFound();
         if (archivo is null || archivo.Length is 0 or > CondicionesExcelReader.MaxBytes)
         {
@@ -111,7 +111,7 @@ public sealed class CargaCondicionesController(CargaCondicionesArchivos archivos
 
     private async Task<LoteCondiciones?> LotePropioAsync(Guid id, CancellationToken ct)
     {
-        if (!archivos.Habilitada || id == Guid.Empty || SeguridadMvc.UsuarioId(User) is not int usuario)
+        if (id == Guid.Empty || SeguridadMvc.UsuarioId(User) is not int usuario)
             return null;
         var lote = await archivos.LeerAsync(id, ct);
         return lote?.Autor == usuario ? lote : null;

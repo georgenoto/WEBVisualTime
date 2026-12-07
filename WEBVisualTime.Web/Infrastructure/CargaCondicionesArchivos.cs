@@ -11,14 +11,14 @@ public sealed record LoteCondiciones(Guid Id, int Autor, string Archivo, string 
 
 public sealed class CargaCondicionesArchivos(IConfiguration config, IWebHostEnvironment env)
 {
-    public bool Habilitada => config.GetValue<bool>("CargaCondiciones:Habilitada");
-
     private string Raiz
     {
         get
         {
             var configurada = config["CargaCondiciones:Directorio"];
-            if (string.IsNullOrWhiteSpace(configurada) || !Path.IsPathFullyQualified(configurada))
+            if (string.IsNullOrWhiteSpace(configurada))
+                configurada = Path.Combine(env.ContentRootPath, "App_Data", "CargaCondiciones");
+            if (!Path.IsPathFullyQualified(configurada))
                 throw new InvalidOperationException("Configure un directorio persistente absoluto para la carga de condiciones.");
             var raiz = Path.GetFullPath(configurada);
             var web = Path.GetFullPath(env.WebRootPath ?? Path.Combine(env.ContentRootPath, "wwwroot"));

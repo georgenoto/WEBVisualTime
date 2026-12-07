@@ -125,8 +125,6 @@ public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStor
             return false;
         if (permiso.Vista == SeguridadMvc.Seguridad && !AdministracionHabilitada)
             return false;
-        if (permiso.Vista == SeguridadMvc.CargaCondiciones && !configuration.GetValue<bool>("CargaCondiciones:Habilitada"))
-            return false;
         if (permiso.Vista is not (SeguridadMvc.Seguridad or SeguridadMvc.ReplicarBeneficios or SeguridadMvc.CargaCondiciones) && !PilotoHabilitado)
             return true;
 
@@ -160,8 +158,7 @@ public sealed class SeguridadAcceso(IConfiguration configuration, ISeguridadStor
                         continue;
                     if (item.Vista is { } vista)
                     {
-                        var habilitada = (vista != SeguridadMvc.Seguridad || AdministracionHabilitada) &&
-                            (vista != SeguridadMvc.CargaCondiciones || configuration.GetValue<bool>("CargaCondiciones:Habilitada"));
+                        var habilitada = vista != SeguridadMvc.Seguridad || AdministracionHabilitada;
                         var requierePermiso = vista is SeguridadMvc.Seguridad or SeguridadMvc.ReplicarBeneficios or SeguridadMvc.CargaCondiciones || PilotoHabilitado;
                         if (habilitada && SeguridadMvc.Controlador(vista) is { } controlador &&
                             (!requierePermiso || PuedeVer(concedidos, vista)))

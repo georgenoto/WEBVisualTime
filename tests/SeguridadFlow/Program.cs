@@ -7,7 +7,9 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using WEBVisualTime.Entidades.CondicionesParticulares;
 using WEBVisualTime.Entidades.Seguridad;
+using WEBVisualTime.Servicios.CondicionesParticulares;
 using WEBVisualTime.Servicios.Autenticacion;
 using WEBVisualTime.Servicios.Insudb.DTOs.ACTIONS;
 using WEBVisualTime.Servicios.Insudb.Services;
@@ -15,7 +17,11 @@ using WEBVisualTime.Servicios.Services.Common;
 using WEBVisualTime.Web.Controllers;
 using WEBVisualTime.Web.Infrastructure;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = AppContext.BaseDirectory
+});
 builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Logging.ClearProviders();
 builder.Configuration["Seguridad:Habilitada"] = "true";
@@ -31,6 +37,9 @@ builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var store = new FakeSeguridadStore();
 builder.Services.AddSingleton<ISeguridadStore>(store);
+builder.Services.AddSingleton<CargaCondicionesArchivos>();
+builder.Services.AddSingleton<CondicionesExcelReader>();
+builder.Services.AddSingleton(DispatchProxy.Create<ICargaCondicionesStore, CatalogoSinDatos>());
 builder.Services.AddSingleton<IFrontOfficeAuthentication, FakeFrontOffice>();
 builder.Services.AddSingleton(DispatchProxy.Create<IACTIONSService, CatalogoSinDatos>());
 builder.Services.AddControllersWithViews(options => options.Filters.Add<SeguridadCatalogoFilter>())
@@ -66,6 +75,34 @@ store.Permisos.Add(verReplica);
 Check(Sidebar(await http.GetStringAsync("/Seguridad")).Contains("Réplica desde Oracle"),
     "granted replication is visible with pilot off");
 store.Permisos.Remove(verReplica);
+Check(!sinPiloto.Contains("Condiciones desde Oracle") &&
+    (await http.GetAsync("/CargaCondiciones")).StatusCode == HttpStatusCode.Forbidden, "conditions require VER");
+var verCondiciones = new PermisoSeguridad(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ver);
+var prepararCondiciones = new PermisoSeguridad(SeguridadMvc.CargaCondiciones, SeguridadMvc.Preparar);
+store.Permisos.Add(verCondiciones);
+Check(Sidebar(await http.GetStringAsync("/Seguridad")).Contains("Condiciones desde Oracle"),
+    "the conditions menu follows VER with the pilot off");
+Check(!(await http.GetStringAsync("/CargaCondiciones")).Contains("Revisar archivo"),
+    "VER alone does not show the upload form");
+Check((await http.PostAsync("/CargaCondiciones/Preparar", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden,
+    "VER alone does not authorize a direct upload");
+store.Permisos.Add(prepararCondiciones);
+var condiciones = await http.GetStringAsync("/CargaCondiciones");
+Check(condiciones.Contains("Revisar archivo"), "Security grants the upload form without additional configuration");
+var tokenCondiciones = WebUtility.HtmlDecode(Regex.Match(condiciones,
+    "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value);
+Check(!string.IsNullOrWhiteSpace(tokenCondiciones), "conditions form generated antiforgery token");
+Check((await http.PostAsync("/CargaCondiciones/Preparar", new FormUrlEncodedContent(
+    new Dictionary<string, string> { ["__RequestVerificationToken"] = tokenCondiciones }))).StatusCode == HttpStatusCode.Redirect,
+    "Security grants access to upload validation");
+Check((await http.PostAsync("/CargaCondiciones/Confirmar", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden &&
+    (await http.GetAsync("/CargaCondiciones/Reporte")).StatusCode == HttpStatusCode.Forbidden,
+    "PREPARAR does not grant EJECUTAR or REPORTE");
+store.Permisos.Remove(verCondiciones);
+Check((await http.GetAsync("/CargaCondiciones")).StatusCode == HttpStatusCode.Forbidden &&
+    (await http.PostAsync("/CargaCondiciones/Preparar", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden,
+    "revoking VER denies both viewing and preparing");
+store.Permisos.Remove(prepararCondiciones);
 builder.Configuration["Seguridad:PilotoHabilitado"] = "true";
 var consulta = await http.GetStringAsync("/Seguridad");
 Check(!consulta.Contains("Guardar elemento") && !consulta.Contains("Últimos cambios"), "restricted administration UI");
@@ -171,6 +208,7 @@ sealed class SoloSeguridad : IApplicationFeatureProvider<ControllerFeature>
     public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)
     {
         foreach (var controller in feature.Controllers.Where(t => t.AsType() != typeof(SeguridadController) &&
+            t.AsType() != typeof(CargaCondicionesController) &&
             t.AsType() != typeof(WEBVisualTime.Web.Insudb.Controllers.ACTIONSController)).ToArray())
             feature.Controllers.Remove(controller);
     }
@@ -204,7 +242,8 @@ sealed class FakeSeguridadStore : ISeguridadStore
     [
         new("GRUPO", null, null, "Grupo piloto", null, 10, true),
         new("VER_PRIMAS", "GRUPO", "VER_PRIMAS", "Primas desde Oracle", null, 10, true),
-        new("REPLICAR", "GRUPO", "REPLICAR_BENEFICIOS", "Réplica desde Oracle", null, 20, true)
+        new("REPLICAR", "GRUPO", "REPLICAR_BENEFICIOS", "Réplica desde Oracle", null, 20, true),
+        new("CONDICIONES", "GRUPO", "CARGA_CONDICIONES", "Condiciones desde Oracle", null, 30, true)
     ];
 
     public Task<IReadOnlySet<PermisoSeguridad>> PermisosAsync(int userId, CancellationToken ct) =>

@@ -1,6 +1,7 @@
 # Build outputs
 **/bin/
 **/obj/
+/WEBVisualTime.Web/App_Data/
 
 # IDE and user-specific settings
 .vs/

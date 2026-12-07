@@ -40,7 +40,6 @@ try
 {
     var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
     {
-        ["CargaCondiciones:Habilitada"] = "true",
         ["CargaCondiciones:Directorio"] = raiz
     }).Build();
     var env = new Entorno { WebRootPath = Path.Combine(raiz, "publico") };
