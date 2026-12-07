@@ -10,7 +10,7 @@ namespace WEBVisualTime.Web.Controllers;
 
 [SeguridadPermiso(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ver)]
 [AutoValidateAntiforgeryToken]
-public sealed class CargaCondicionesController(CargaCondicionesArchivos archivos, CondicionesExcelReader lector,
+public sealed class CargaCondicionesController(CondicionesExcelReader lector,
     ICargaCondicionesStore store, SeguridadAcceso seguridad) : Controller
 {
     [HttpGet]
@@ -19,22 +19,14 @@ public sealed class CargaCondicionesController(CargaCondicionesArchivos archivos
         if (SeguridadMvc.UsuarioId(User) is not int usuario)
             return NotFound();
 
-        var lotes = new List<LoteCondiciones>();
-        foreach (var id in archivos.Identificadores())
-        {
-            var lote = await archivos.LeerAsync(id, ct);
-            if (lote?.Autor == usuario)
-                lotes.Add(lote);
-            if (lotes.Count == 30)
-                break;
-        }
         ViewData["PuedePreparar"] = await PermiteAsync(SeguridadMvc.Preparar, ct);
-        return View(lotes);
+        return View(await store.RecientesAsync(usuario, ct));
     }
 
     [HttpPost]
     [RequestSizeLimit(CondicionesExcelReader.MaxBytes + 64 * 1024)]
-    [RequestFormLimits(MultipartBodyLengthLimit = CondicionesExcelReader.MaxBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = CondicionesExcelReader.MaxBytes,
+        MemoryBufferThreshold = CondicionesExcelReader.MaxBytes + 64 * 1024)]
     [SeguridadPermiso(SeguridadMvc.CargaCondiciones, SeguridadMvc.Preparar)]
     public async Task<IActionResult> Preparar(IFormFile? archivo, CancellationToken ct)
     {
@@ -65,7 +57,7 @@ public sealed class CargaCondicionesController(CargaCondicionesArchivos archivos
         }
         var lote = new LoteCondiciones(Guid.NewGuid(), usuario, nombre, Convert.ToHexString(SHA256.HashData(bytes)),
             DateTimeOffset.UtcNow, revision);
-        await archivos.CrearAsync(lote, bytes, ct);
+        await store.CrearAsync(lote, ct);
         return RedirectToAction(nameof(Lote), new { id = lote.Id });
     }
 
@@ -84,17 +76,9 @@ public sealed class CargaCondicionesController(CargaCondicionesArchivos archivos
     [SeguridadPermiso(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ejecutar)]
     public async Task<IActionResult> Confirmar(Guid id, CancellationToken ct)
     {
-        var lote = await LotePropioAsync(id, ct);
-        if (lote is null)
+        if (await LotePropioAsync(id, ct) is not { } lote)
             return NotFound();
-        using var bloqueo = archivos.IntentarBloquear(id);
-        if (bloqueo is not null)
-        {
-            lote = await LotePropioAsync(id, ct);
-            if (lote is { Estado: EstadoCargaCondiciones.Revisada } && !lote.Revision.HayConflictos)
-                await archivos.EncolarAsync(lote with { Estado = EstadoCargaCondiciones.EnCola,
-                    ConfirmadoPor = lote.Autor, Actualizado = DateTimeOffset.UtcNow }, ct);
-        }
+        await store.ConfirmarAsync(id, lote.Autor, ct);
         return RedirectToAction(nameof(Lote), new { id });
     }
 
@@ -113,8 +97,7 @@ public sealed class CargaCondicionesController(CargaCondicionesArchivos archivos
     {
         if (id == Guid.Empty || SeguridadMvc.UsuarioId(User) is not int usuario)
             return null;
-        var lote = await archivos.LeerAsync(id, ct);
-        return lote?.Autor == usuario ? lote : null;
+        return await store.LeerAsync(id, usuario, ct);
     }
 
     private Task<bool> PermiteAsync(string accion, CancellationToken ct) =>

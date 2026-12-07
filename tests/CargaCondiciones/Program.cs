@@ -1,18 +1,18 @@
-using System.IO.Compression;
-using Microsoft.Extensions.FileProviders;
+using static ExcelCondicionesDePrueba;
+using System.Text.Json;
 using WEBVisualTime.Web.Infrastructure;
 using WEBVisualTime.Entidades.CondicionesParticulares;
 using WEBVisualTime.Servicios.CondicionesParticulares;
 
 var lector = new CondicionesExcelReader();
-var filas = lector.Leer(Excel("BASE", Fila(2, 10, "No") + Fila(3, 20, "SI") + Fila(4, 30, "0") +
+var filas = lector.Leer(Crear("BASE", Fila(2, 10, "No") + Fila(3, 20, "SI") + Fila(4, 30, "0") +
     Fila(5, 40, " O&apos;Brien &quot;test&quot; ")), "muestra.xlsx");
 Verificar(filas.Select(f => f.Valor).SequenceEqual(["2", "1", "0", " O'Brien \"test\" "]), "normalización y texto literal");
 Verificar(filas[0] == new FilaCondicion(2, 1, 10, 301, "No", "2"), "columnas y fila original");
-Rechaza(() => lector.Leer(Excel("SQL", Fila(2, 10, "SI")), "muestra.xlsx"), "hoja BASE");
-Rechaza(() => lector.Leer(Excel("BASE", Fila(2, 10, "SI") + Fila(3, 10, "NO")), "muestra.xlsx"), "fila 2");
-Rechaza(() => lector.Leer(Excel("BASE", Fila(2, 10, " ")), "muestra.xlsx"), "Fila 2");
-Rechaza(() => lector.Leer(Excel("BASE", Fila(2, 10, "NO").Replace("<is><t>NO</t></is>", "<f>1+1</f><v>2</v>")), "muestra.xlsx"), "fórmulas");
+Rechaza(() => lector.Leer(Crear("SQL", Fila(2, 10, "SI")), "muestra.xlsx"), "hoja BASE");
+Rechaza(() => lector.Leer(Crear("BASE", Fila(2, 10, "SI") + Fila(3, 10, "NO")), "muestra.xlsx"), "fila 2");
+Rechaza(() => lector.Leer(Crear("BASE", Fila(2, 10, " ")), "muestra.xlsx"), "Fila 2");
+Rechaza(() => lector.Leer(Crear("BASE", Fila(2, 10, "NO").Replace("<is><t>NO</t></is>", "<f>1+1</f><v>2</v>")), "muestra.xlsx"), "fórmulas");
 
 var fecha = new DateTime(2026, 12, 4);
 var anterior = new VigenciaCondicion(fecha.AddDays(-5), null, "1", 2, "1", "2", 1, null);
@@ -35,43 +35,26 @@ if (args.Length > 0)
     Verificar(reales.Where(f => f.Fila is 13 or 14).Select(f => f.Valor).SequenceEqual(["70", "70"]), "valores de BASE");
     Console.WriteLine("Excel original verificado.");
 }
-var raiz = Path.Combine(Path.GetTempPath(), "carga-condiciones-" + Guid.NewGuid().ToString("N"));
+
+var carpeta = Directory.CreateTempSubdirectory("carga-condiciones-");
+var id = Guid.NewGuid();
+var ruta = Path.Combine(carpeta.FullName, $"{id:N}.json");
 try
 {
-    var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-    {
-        ["CargaCondiciones:Directorio"] = raiz
-    }).Build();
-    var env = new Entorno { WebRootPath = Path.Combine(raiz, "publico") };
-    var archivos = new CargaCondicionesArchivos(config, env);
-    var lote = new LoteCondiciones(Guid.NewGuid(), 123, "muestra.xlsx", "huella", DateTimeOffset.UtcNow,
-        new(fecha, [Revisar(anterior)]));
-    await archivos.CrearAsync(lote, [1, 2], CancellationToken.None);
-    Verificar(!archivos.Identificadores(pendientes: true).Any(), "revisión sin publicación en cola");
-    using (var bloqueo = archivos.IntentarBloquear(lote.Id))
-    {
-        Verificar(bloqueo is not null, "bloqueo de lote");
-        using var bloqueoDuplicado = archivos.IntentarBloquear(lote.Id);
-        Verificar(bloqueoDuplicado is null, "un solo procesador por lote");
-        await archivos.EncolarAsync(lote with { Estado = EstadoCargaCondiciones.EnCola, ConfirmadoPor = 123 }, CancellationToken.None);
-    }
-    var recuperados = new CargaCondicionesArchivos(config, env);
-    var recuperado = await recuperados.LeerAsync(lote.Id, CancellationToken.None);
-    Verificar(recuperados.Identificadores(pendientes: true).Single() == lote.Id &&
-        recuperado?.Estado == EstadoCargaCondiciones.EnCola && recuperado.ConfirmadoPor == 123 &&
-        recuperado.Revision.Cambios.SequenceEqual(lote.Revision.Cambios), "cola y revisión recuperables");
-    archivos.QuitarDeCola(lote.Id);
-    Verificar(!recuperados.Identificadores(pendientes: true).Any() && recuperados.Identificadores().Single() == lote.Id,
-        "historial después de salir de la cola");
+    var loteAnterior = new LoteCondiciones(id, 123, "muestra.xlsx", new string('A', 64), DateTimeOffset.UtcNow,
+        new(fecha, [Revisar(anterior)]), EstadoCargaCondiciones.Publicando, ConfirmadoPor: 123);
+    await File.WriteAllTextAsync(ruta, JsonSerializer.Serialize(loteAnterior));
+    var destino = new DestinoMigracion();
+    await MigracionLotesCondiciones.ImportarAsync(carpeta.FullName, destino, CancellationToken.None);
+    var migrado = destino.Lote;
+    Verificar(migrado is { Estado: EstadoCargaCondiciones.EnCola, ConfirmadoPor: 123 } &&
+        migrado.Id == id && migrado.Revision.Cambios.SequenceEqual(loteAnterior.Revision.Cambios),
+        "el historial vuelve a la cola con su revisión y su autor, sin el archivo original");
 }
 finally
 {
-    if (Directory.Exists(raiz))
-    {
-        foreach (var archivo in Directory.EnumerateFiles(raiz))
-            File.Delete(archivo);
-        Directory.Delete(raiz);
-    }
+    File.Delete(ruta);
+    carpeta.Delete();
 }
 Console.WriteLine("CargaCondiciones: verificaciones correctas.");
 
@@ -90,43 +73,19 @@ static void Rechaza(Action accion, string mensaje)
 static string Fila(int n, int modulo, string valor) =>
     $"""<row r="{n}"><c r="A{n}"><v>1</v></c><c r="C{n}"><v>{modulo}</v></c><c r="G{n}"><v>301</v></c><c r="L{n}" t="inlineStr"><is><t>{valor}</t></is></c></row>""";
 
-static byte[] Excel(string hoja, string filas)
+sealed class DestinoMigracion : ICargaCondicionesStore
 {
-    using var buffer = new MemoryStream();
-    using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
-    {
-        void Agregar(string entrada, string contenido)
-        {
-            using var writer = new StreamWriter(zip.CreateEntry(entrada).Open());
-            writer.Write(contenido);
-        }
-        Agregar("xl/workbook.xml", $"""
-            <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-              <sheets><sheet name="{hoja}" r:id="base"/></sheets>
-            </workbook>
-            """);
-        Agregar("xl/_rels/workbook.xml.rels", """<Relationships><Relationship Id="base" Target="worksheets/base.xml"/></Relationships>""");
-        Agregar("xl/worksheets/base.xml", $"""
-            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
-              <row r="1">
-                <c r="A1" t="inlineStr"><is><t>Producto</t></is></c>
-                <c r="C1" t="inlineStr"><is><t>Módulo</t></is></c>
-                <c r="G1" t="inlineStr"><is><t>Condición &#10;particular</t></is></c>
-                <c r="L1" t="inlineStr"><is><t>Valor a configurar</t></is></c>
-              </row>
-              {filas}
-            </sheetData></worksheet>
-            """);
-    }
-    return buffer.ToArray();
-}
+    public LoteCondiciones? Lote { get; private set; }
 
-sealed class Entorno : IWebHostEnvironment
-{
-    public string ApplicationName { get; set; } = "";
-    public string EnvironmentName { get; set; } = "";
-    public string WebRootPath { get; set; } = "";
-    public string ContentRootPath { get; set; } = "";
-    public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
-    public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    public Task CrearAsync(LoteCondiciones lote, CancellationToken ct)
+    {
+        Lote = lote;
+        return Task.CompletedTask;
+    }
+
+    public Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<ResumenLoteCondiciones>> RecientesAsync(int usuario, CancellationToken ct) => throw new NotSupportedException();
+    public Task<LoteCondiciones?> LeerAsync(Guid id, int usuario, CancellationToken ct) => throw new NotSupportedException();
+    public Task ConfirmarAsync(Guid id, int usuario, CancellationToken ct) => throw new NotSupportedException();
+    public Task ProcesarPendientesAsync(CancellationToken ct) => throw new NotSupportedException();
 }

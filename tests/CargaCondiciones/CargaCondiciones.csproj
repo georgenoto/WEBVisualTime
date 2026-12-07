@@ -6,10 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <Using Include="Microsoft.AspNetCore.Hosting" />
-    <Using Include="Microsoft.Extensions.Configuration" />
-    <Compile Include="../../WEBVisualTime.Web/Infrastructure/CargaCondicionesArchivos.cs" Link="CargaCondicionesArchivos.cs" />
+    <Compile Include="../Fixtures/ExcelCondicionesDePrueba.cs" />
+    <Compile Include="../../WEBVisualTime.Web/Infrastructure/MigracionLotesCondiciones.cs" Link="MigracionLotesCondiciones.cs" />
     <Compile Include="../../WEBVisualTime.Entidades/CondicionesParticulares/CargaCondiciones.cs" Link="CargaCondiciones.cs" />
     <Compile Include="../../WEBVisualTime.Servicios/CondicionesParticulares/CondicionesExcelReader.cs" Link="CondicionesExcelReader.cs" />
   </ItemGroup>

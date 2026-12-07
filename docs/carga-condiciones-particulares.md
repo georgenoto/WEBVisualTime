@@ -5,9 +5,9 @@ El asistente importa la hoja `BASE` y publica en `INSUDB.SPECIFIC_FIELD_PROD`. L
 ## Plan de implementación
 
 1. Leer los códigos en A, C y G y el valor en L. Convertir `SI` a `1` y `NO` a `2` sin distinguir mayúsculas. Conservar los demás valores. Reportar errores por fila y bloquear combinaciones repetidas.
-2. Consultar Oracle y presentar el valor actual, el propuesto y la vigencia que se cerraría. Guardar la revisión junto con el Excel original y su huella.
-3. Confirmar con permiso de ejecución. El trabajador vuelve a consultar bajo un bloqueo de escritores, aplica el lote, concilia el resultado y registra el comprobante en la auditoría existente dentro de una sola transacción.
-4. Mostrar el avance y el informe por fila. Tras un reinicio, recuperar el lote desde disco y consultar el comprobante en Oracle para reconocer una publicación ya confirmada.
+2. Leer el Excel en memoria y consultar Oracle. Guardar la revisión, el nombre y la huella del archivo en `TIMETMP.NSB_TEMP_CONDICIONES_LOTE`. La tabla conserva los datos necesarios para el informe y la publicación.
+3. Confirmar con permiso de ejecución. El trabajador bloquea la fila del lote, comprueba los permisos vigentes, verifica las vigencias bajo el bloqueo de escritores y concilia el resultado. Los cambios, el comprobante de auditoría y el estado final quedan en la misma transacción Oracle.
+4. Mostrar el avance y el informe por fila. Tras un reinicio se retoman los lotes pendientes en Oracle. El comprobante de auditoría permite reconocer una publicación ya confirmada.
 
 ## Reglas
 
@@ -20,8 +20,18 @@ El asistente importa la hoja `BASE` y publica en `INSUDB.SPECIFIC_FIELD_PROD`. L
 
 En **Seguridad → Módulos**, activar `CARGA_CONDICIONES` y asignar a los roles las acciones `VER` para acceder, `PREPARAR` para revisar el Excel, `EJECUTAR` para publicar y `REPORTE` para descargar el informe. Si se usa el menú dinámico, crear un elemento activo para esa vista en **Seguridad → Menú**. La ruta `/CargaCondiciones` y el enlace requieren `VER`. Los lotes en cola quedan pendientes si la cuenta que los confirmó pierde `VER` o `EJECUTAR`. El trabajador vuelve a consultar esos permisos antes de procesarlos.
 
-Por defecto, los lotes se guardan en `App_Data/CargaCondiciones` dentro de la raíz de la aplicación. Una ruta existente en `CargaCondiciones:Directorio` se conserva para recuperar los lotes anteriores. Para indicar una ruta de almacenamiento persistente o compartida, el servidor puede usar la variable de entorno `CargaCondiciones__Directorio` con una ruta absoluta fuera de `wwwroot`. La cuenta de servicio requiere permisos de lectura y escritura. El directorio contiene los originales y los informes y debe persistir entre despliegues. Si hay varias instancias, el directorio compartido debe respetar los bloqueos y los reemplazos atómicos.
+Ejecutar [el script de instalación](../scripts/oracle-carga-condiciones.sql) como `TIMETMP` antes del despliegue. La tabla de trabajo usa la convención `NSB_TEMP_` y conserva sus filas entre conexiones y reinicios, igual que las colas de Primas y Beneficios. El script concede `SELECT`, `INSERT` y `UPDATE` a `INSUDB`. Si la aplicación usa otra cuenta, el DBA debe concederle esos permisos.
 
-En ensayo, confirmar que `DefaultConnection` puede consultar, bloquear y modificar `INSUDB.SPECIFIC_FIELD_PROD`, y consultar e insertar en la tabla de auditoría existente `TIMETMP.NSB_SEG_AUDITORIA`. Probar la inserción, la actualización del mismo día, el cierre de una vigencia anterior, el rechazo de traslapes, los cambios externos, el rollback ante un error de integridad y la recuperación tras confirmar el lote. Para probar la recuperación posterior al COMMIT, interrumpir el trabajador antes de que guarde el resultado en disco y verificar que reconoce el comprobante Oracle del mismo lote.
+En ensayo, confirmar que `DefaultConnection` puede consultar, bloquear y modificar `INSUDB.SPECIFIC_FIELD_PROD`, y consultar e insertar en la tabla de auditoría existente `TIMETMP.NSB_SEG_AUDITORIA`. Probar los cambios de vigencia, el rechazo de datos, la revocación de permisos y el reinicio del trabajador durante una publicación. Verificar que el destino, el comprobante y el estado final se confirmen juntos, incluso si el cliente pierde la respuesta del COMMIT.
+
+## Traslado de lotes anteriores
+
+Si el ambiente tiene historial en disco, detener las instancias de la versión anterior y ejecutar desde la carpeta de la nueva publicación, con las variables de conexión de ese ambiente:
+
+```powershell
+dotnet WEBVisualTime.Web.dll --importar-lotes-condiciones "D:\ruta\anterior\CargaCondiciones"
+```
+
+El comando lee solo los registros JSON de los lotes. Conserva sus identificadores, autores y estados, puede repetirse sin sobrescribir lotes ya importados y devuelve a la cola los que figuraban como `Publicando`. Si Oracle ya registró la publicación, el trabajador recupera el estado a partir de la auditoría. Conviene verificar el historial y los lotes pendientes en QA antes de retirar el directorio anterior y sus Excel conforme a la política de retención.
 
 Para la prueba local del lector y las reglas de vigencia, ejecutar `dotnet run --project tests/CargaCondiciones`. Se puede pasar la ruta del Excel original como argumento para verificar la lectura de sus 138 filas.

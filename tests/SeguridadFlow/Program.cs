@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -35,9 +36,9 @@ builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var store = new FakeSeguridadStore();
 builder.Services.AddSingleton<ISeguridadStore>(store);
-builder.Services.AddSingleton<CargaCondicionesArchivos>();
 builder.Services.AddSingleton<CondicionesExcelReader>();
-builder.Services.AddSingleton(DispatchProxy.Create<ICargaCondicionesStore, CatalogoSinDatos>());
+var lotes = new LotesCondicionesDePrueba();
+builder.Services.AddSingleton<ICargaCondicionesStore>(lotes);
 builder.Services.AddSingleton<IFrontOfficeAuthentication, FakeFrontOffice>();
 builder.Services.AddSingleton(DispatchProxy.Create<IACTIONSService, CatalogoSinDatos>());
 builder.Services.AddControllersWithViews(options => options.Filters.Add<SeguridadCatalogoFilter>())
@@ -49,8 +50,8 @@ app.UseRouting();
 app.UseAuthentication();
 app.Use((context, next) =>
 {
-    if (context.Request.Headers["X-Test-Usuario"] == "101")
-        context.User = VisualTimeAccess.CreatePrincipal(new(101, "Cuenta de QA", null));
+    if (int.TryParse(context.Request.Headers["X-Test-Usuario"], out var id) && id is 101 or 102)
+        context.User = VisualTimeAccess.CreatePrincipal(new(id, "Cuenta de QA", null));
     return next(context);
 });
 app.UseAuthorization();
@@ -95,6 +96,49 @@ Check((await http.PostAsync("/CargaCondiciones/Preparar", new FormUrlEncodedCont
 Check((await http.PostAsync("/CargaCondiciones/Confirmar", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden &&
     (await http.GetAsync("/CargaCondiciones/Reporte")).StatusCode == HttpStatusCode.Forbidden,
     "PREPARAR does not grant EJECUTAR or REPORTE");
+var excel = ExcelCondicionesDePrueba.Crear("BASE",
+    """<row r="2"><c r="A2"><v>1</v></c><c r="C2"><v>10</v></c><c r="G2"><v>301</v></c><c r="L2" t="inlineStr"><is><t>SI</t></is></c></row>""",
+    relleno: 128 * 1024);
+var directorioTemporal = Environment.GetEnvironmentVariable("ASPNETCORE_TEMP");
+try
+{
+    // La carga supera el umbral predeterminado. Cualquier intento de usar disco fallaría.
+    Environment.SetEnvironmentVariable("ASPNETCORE_TEMP", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+    using var formulario = new MultipartFormDataContent();
+    formulario.Add(new StringContent(tokenCondiciones), "__RequestVerificationToken");
+    formulario.Add(new ByteArrayContent(excel), "archivo", "muestra.xlsx");
+    using var respuesta = await http.PostAsync("/CargaCondiciones/Preparar", formulario);
+    Check(respuesta.StatusCode == HttpStatusCode.Redirect && lotes.Lote is not null,
+        "an upload over the default threshold is reviewed without a disk buffer");
+}
+finally
+{
+    Environment.SetEnvironmentVariable("ASPNETCORE_TEMP", directorioTemporal);
+}
+var lote = lotes.Lote ?? throw new InvalidOperationException("No se guardó la revisión");
+Check(lote.Autor == 101 && lote.Huella.Length == 64 && lote.Revision.Cambios.Single().Entrada.Valor == "1",
+    "the repository receives the author, digest and review");
+var verDetalle = $"/CargaCondiciones/Lote/{lote.Id}";
+var descargar = $"/CargaCondiciones/Reporte/{lote.Id}";
+var confirmar = $"/CargaCondiciones/Confirmar/{lote.Id}";
+var informeCondiciones = new PermisoSeguridad(SeguridadMvc.CargaCondiciones, SeguridadMvc.Reporte);
+var ejecutarCondiciones = new PermisoSeguridad(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ejecutar);
+store.Permisos.Add(informeCondiciones);
+store.Permisos.Add(ejecutarCondiciones);
+using (var respuesta = await http.PostAsync(confirmar, new FormUrlEncodedContent(
+    new Dictionary<string, string> { ["__RequestVerificationToken"] = tokenCondiciones })))
+    Check(respuesta.StatusCode == HttpStatusCode.Redirect && lotes.Lote?.Estado == EstadoCargaCondiciones.EnCola,
+        "the owner can confirm the reviewed batch");
+using (var informe = JsonDocument.Parse(await http.GetStringAsync(descargar)))
+    Check(informe.RootElement.GetProperty("Id").GetGuid() == lote.Id, "the report is rendered from the stored batch");
+http.DefaultRequestHeaders.Remove("X-Test-Usuario");
+http.DefaultRequestHeaders.Add("X-Test-Usuario", "102");
+Check((await http.GetAsync(verDetalle)).StatusCode == HttpStatusCode.NotFound &&
+    (await http.GetAsync(descargar)).StatusCode == HttpStatusCode.NotFound, "other accounts cannot read the batch or its report");
+http.DefaultRequestHeaders.Remove("X-Test-Usuario");
+http.DefaultRequestHeaders.Add("X-Test-Usuario", "101");
+store.Permisos.Remove(informeCondiciones);
+store.Permisos.Remove(ejecutarCondiciones);
 store.Permisos.Remove(verCondiciones);
 Check((await http.GetAsync("/CargaCondiciones")).StatusCode == HttpStatusCode.Forbidden &&
     (await http.PostAsync("/CargaCondiciones/Preparar", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden,
@@ -220,6 +264,41 @@ public class CatalogoSinDatos : DispatchProxy
         targetMethod?.Name == nameof(IACTIONSService.GetListPageAsync)
             ? Task.FromResult(new PagedResult<ACTIONSDto>([], 0, 1, 20))
             : throw new NotSupportedException();
+}
+
+sealed class LotesCondicionesDePrueba : ICargaCondicionesStore
+{
+    public LoteCondiciones? Lote { get; private set; }
+
+    public Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, CancellationToken ct)
+    {
+        var fecha = new DateTime(2026, 12, 4);
+        return Task.FromResult(new RevisionCondiciones(fecha,
+            filas.Select(fila => VigenciasCondiciones.Revisar(fila, fecha, [])).ToArray()));
+    }
+
+    public Task CrearAsync(LoteCondiciones lote, CancellationToken ct)
+    {
+        Lote = lote;
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<ResumenLoteCondiciones>> RecientesAsync(int usuario, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ResumenLoteCondiciones>>(Lote is { } lote && lote.Autor == usuario
+            ? [new(lote.Id, lote.Archivo, lote.Revision.Efecto, lote.Revision.Cambios.Length, lote.Estado)]
+            : []);
+
+    public Task<LoteCondiciones?> LeerAsync(Guid id, int usuario, CancellationToken ct) =>
+        Task.FromResult(Lote is { } lote && lote.Id == id && lote.Autor == usuario ? lote : null);
+
+    public Task ConfirmarAsync(Guid id, int usuario, CancellationToken ct)
+    {
+        if (Lote is { } lote && lote.Id == id && lote.Autor == usuario && lote.Estado == EstadoCargaCondiciones.Revisada)
+            Lote = lote with { Estado = EstadoCargaCondiciones.EnCola, ConfirmadoPor = usuario };
+        return Task.CompletedTask;
+    }
+
+    public Task ProcesarPendientesAsync(CancellationToken ct) => throw new NotSupportedException();
 }
 
 sealed class FakeFrontOffice : IFrontOfficeAuthentication

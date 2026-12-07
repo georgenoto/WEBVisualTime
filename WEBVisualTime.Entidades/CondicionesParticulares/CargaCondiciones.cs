@@ -37,8 +37,20 @@ public static class VigenciasCondiciones
 
 public sealed class CargaCondicionesRechazadaException(string mensaje, Exception? causa = null) : Exception(mensaje, causa);
 
+public enum EstadoCargaCondiciones { Revisada, EnCola, Publicando, Publicada, Rechazada }
+
+public sealed record LoteCondiciones(Guid Id, int Autor, string Archivo, string Huella, DateTimeOffset Creado,
+    RevisionCondiciones Revision, EstadoCargaCondiciones Estado = EstadoCargaCondiciones.Revisada,
+    int? ConfirmadoPor = null, DateTimeOffset? Actualizado = null, string? Mensaje = null);
+
+public sealed record ResumenLoteCondiciones(Guid Id, string Archivo, DateTime Efecto, int Filas, EstadoCargaCondiciones Estado);
+
 public interface ICargaCondicionesStore
 {
     Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, CancellationToken ct);
-    Task PublicarAsync(Guid id, int actor, RevisionCondiciones revision, CancellationToken ct);
+    Task CrearAsync(LoteCondiciones lote, CancellationToken ct);
+    Task<IReadOnlyList<ResumenLoteCondiciones>> RecientesAsync(int usuario, CancellationToken ct);
+    Task<LoteCondiciones?> LeerAsync(Guid id, int usuario, CancellationToken ct);
+    Task ConfirmarAsync(Guid id, int usuario, CancellationToken ct);
+    Task ProcesarPendientesAsync(CancellationToken ct);
 }

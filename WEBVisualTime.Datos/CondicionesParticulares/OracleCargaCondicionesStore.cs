@@ -1,11 +1,14 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Oracle.ManagedDataAccess.Client;
 using WEBVisualTime.Entidades.CondicionesParticulares;
+using WEBVisualTime.Entidades.Seguridad;
 
 namespace WEBVisualTime.Datos.CondicionesParticulares;
 
-public sealed class OracleCargaCondicionesStore(AppDbContext db) : ICargaCondicionesStore
+public sealed partial class OracleCargaCondicionesStore(AppDbContext db, ISeguridadStore seguridad,
+    ILogger<OracleCargaCondicionesStore> logger) : ICargaCondicionesStore
 {
     private const string Tabla = "INSUDB.SPECIFIC_FIELD_PROD";
     private const string Clave = "NBRANCH = 5 AND NCOVER = 0 AND NPRODUCT = :producto AND NMODULEC = :modulo AND NDEFTYPE = :condicion";
@@ -17,27 +20,16 @@ public sealed class OracleCargaCondicionesStore(AppDbContext db) : ICargaCondici
         return await RevisarAsync(connection, null, filas, ct);
     }
 
-    public async Task PublicarAsync(Guid id, int actor, RevisionCondiciones revision, CancellationToken ct)
+    private static async Task<bool> ExisteComprobanteAsync(OracleConnection connection, OracleTransaction tx,
+        Guid id, CancellationToken ct)
     {
-        using var connection = await AbrirAsync(ct);
-        using var tx = connection.BeginTransaction(IsolationLevel.ReadCommitted);
-        bool preparado;
-        try
-        {
-            preparado = await PrepararPublicacionAsync(connection, tx, id, actor, revision, ct);
-        }
-        catch (OracleException ex) when (!ct.IsCancellationRequested && ex.Number is 1 or 904 or 942 or 1031 or 1400 or 1438 or 2290 or 2291 or 12899)
-        {
-            throw new CargaCondicionesRechazadaException(
-                "La base de datos rechazó el lote. Consulte a soporte con el identificador del lote.", ex);
-        }
-
-        // Un error durante COMMIT requiere comprobar el recibo al reintentar.
-        if (preparado)
-            tx.Commit();
+        using var comprobante = Comando(connection, tx, """
+            SELECT 1 FROM TIMETMP.NSB_SEG_AUDITORIA WHERE ID = :id AND EVENTO = :evento
+            """, ("id", OracleDbType.Raw, id.ToByteArray()), ("evento", OracleDbType.Varchar2, Evento));
+        return await comprobante.ExecuteScalarAsync(ct) is not null;
     }
 
-    private static async Task<bool> PrepararPublicacionAsync(OracleConnection connection, OracleTransaction tx,
+    private static async Task PrepararPublicacionAsync(OracleConnection connection, OracleTransaction tx,
         Guid id, int actor, RevisionCondiciones revision, CancellationToken ct)
     {
         // Serializa escritores, incluso cuando aún no existe la combinación en destino.
@@ -45,13 +37,8 @@ public sealed class OracleCargaCondicionesStore(AppDbContext db) : ICargaCondici
             await bloqueo.ExecuteNonQueryAsync(ct);
 
         // La auditoría existente es el comprobante durable del COMMIT, incluso tras un reinicio.
-        using (var comprobante = Comando(connection, tx, """
-            SELECT 1 FROM TIMETMP.NSB_SEG_AUDITORIA WHERE ID = :id AND EVENTO = :evento
-            """, ("id", OracleDbType.Raw, id.ToByteArray()), ("evento", OracleDbType.Varchar2, Evento)))
-        {
-            if (await comprobante.ExecuteScalarAsync(ct) is not null)
-                return false;
-        }
+        if (await ExisteComprobanteAsync(connection, tx, id, ct))
+            return;
 
         var actual = await RevisarAsync(connection, tx, revision.Cambios.Select(c => c.Entrada).ToArray(), ct);
         if (actual.Efecto != revision.Efecto || actual.HayConflictos || !actual.Cambios.SequenceEqual(revision.Cambios))
@@ -91,7 +78,6 @@ public sealed class OracleCargaCondicionesStore(AppDbContext db) : ICargaCondici
             """, ("id", OracleDbType.Raw, id.ToByteArray()), ("actor", OracleDbType.Int32, actor),
             ("evento", OracleDbType.Varchar2, Evento), ("clave", OracleDbType.Varchar2, id.ToString("N")));
         await auditoria.ExecuteNonQueryAsync(ct);
-        return true;
     }
 
     private static async Task<RevisionCondiciones> RevisarAsync(OracleConnection connection, OracleTransaction? tx,

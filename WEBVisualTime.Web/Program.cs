@@ -6,11 +6,13 @@ using WEBVisualTime.Datos;
 using WEBVisualTime.Datos.Autenticacion;
 using WEBVisualTime.Datos.Repositories;
 using WEBVisualTime.Entidades.Autenticacion;
+using WEBVisualTime.Entidades.CondicionesParticulares;
 using WEBVisualTime.Servicios;
 using WEBVisualTime.Servicios.Autenticacion;
 using WEBVisualTime.Web.Infrastructure;
 
-var builder = WebApplication.CreateBuilder(args);
+var importarCondiciones = args is ["--importar-lotes-condiciones", _];
+var builder = WebApplication.CreateBuilder(importarCondiciones ? [] : args);
 
 // 1. Add DbContext
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -31,8 +33,7 @@ builder.Services.AddHostedService<WEBVisualTime.Web.Infrastructure.PrimaImportac
 builder.Services.AddScoped<WEBVisualTime.Entidades.ReplicaBeneficios.IReplicaBeneficiosStore, WEBVisualTime.Datos.ReplicaBeneficios.OracleReplicaBeneficiosStore>();
 builder.Services.AddHostedService<WEBVisualTime.Web.Infrastructure.ReplicaBeneficiosWorker>();
 builder.Services.AddSingleton<WEBVisualTime.Servicios.CondicionesParticulares.CondicionesExcelReader>();
-builder.Services.AddSingleton<CargaCondicionesArchivos>();
-builder.Services.AddScoped<WEBVisualTime.Entidades.CondicionesParticulares.ICargaCondicionesStore,
+builder.Services.AddScoped<ICargaCondicionesStore,
     WEBVisualTime.Datos.CondicionesParticulares.OracleCargaCondicionesStore>();
 builder.Services.AddHostedService<CargaCondicionesWorker>();
 
@@ -80,7 +81,16 @@ builder.Services.AddControllersWithViews(options =>
     options.Filters.Add<SeguridadCatalogoFilter>();
 });
 
-var app = builder.Build();
+await using var app = builder.Build();
+
+if (importarCondiciones)
+{
+    using var scope = app.Services.CreateScope();
+    var store = scope.ServiceProvider.GetRequiredService<ICargaCondicionesStore>();
+    var total = await MigracionLotesCondiciones.ImportarAsync(args[1], store, CancellationToken.None);
+    Console.WriteLine($"Lotes históricos procesados: {total}.");
+    return;
+}
 
 // Configure HTTP Request Pipeline
 if (!app.Environment.IsDevelopment())
@@ -101,4 +111,4 @@ app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
 
-app.Run();
+await app.RunAsync();

@@ -44,6 +44,8 @@ Como perfil piloto, **Diseñador de producto** tendría `VER` en los tres módul
 
 En QA, confirmar que las 15 tablas `NSB_` estén creadas en `TIMETMP` y que se hayan trasladado sus datos antes del despliegue. Para una instalación nueva se puede usar el DDL consolidado o los scripts de creación de Seguridad, Carga de Primas y Réplica de Beneficios.
 
+Para Condiciones Particulares, aplicar también [el script de la tabla de trabajo](../scripts/oracle-carga-condiciones.sql).
+
 Desde una sesión dedicada de SQL*Plus o SQLcl como `TIMETMP`, ejecutar `@scripts/oracle-nsb-permisos-insudb.sql`. El script concede los permisos de lectura y escritura por tabla a `INSUDB`.
 
 En una instalación nueva, ejecutar `@scripts/oracle-seguridad-admin.sql` como `INSUDB` en una sesión dedicada, con acceso de lectura a `FRONTOFFICE.USERMEMBER`.

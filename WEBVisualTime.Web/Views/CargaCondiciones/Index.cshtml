@@ -1,4 +1,5 @@
-@model IReadOnlyList<WEBVisualTime.Web.Infrastructure.LoteCondiciones>
+@using WEBVisualTime.Entidades.CondicionesParticulares
+@model IReadOnlyList<ResumenLoteCondiciones>
 @{
     ViewData["Title"] = "Carga Condiciones Particulares";
     var errorCarga = TempData["ErrorCargaCondiciones"] as string;
@@ -37,9 +38,9 @@ else
                 {
                     <tr>
                         <td><a asp-action="Lote" asp-route-id="@lote.Id">@lote.Archivo</a></td>
-                        <td>@lote.Revision.Efecto.ToString("dd/MM/yyyy")</td>
-                        <td>@lote.Revision.Cambios.Length</td>
-                        <td>@(lote.Estado == WEBVisualTime.Web.Infrastructure.EstadoCargaCondiciones.EnCola ? "En cola" : lote.Estado.ToString())</td>
+                        <td>@lote.Efecto.ToString("dd/MM/yyyy")</td>
+                        <td>@lote.Filas</td>
+                        <td>@(lote.Estado == EstadoCargaCondiciones.EnCola ? "En cola" : lote.Estado.ToString())</td>
                     </tr>
                 }
             </tbody>
