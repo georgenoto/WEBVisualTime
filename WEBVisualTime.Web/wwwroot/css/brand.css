@@ -1,0 +1,18 @@
+:root {
+  --brand-navy-rgb: 0, 44, 85;
+  --brand-blue-rgb: 0, 73, 128;
+  --brand-navy: rgb(var(--brand-navy-rgb));
+  --brand-blue: rgb(var(--brand-blue-rgb));
+  --brand-blue-bright: #025b93;
+  --brand-cyan: #10a0dc;
+  --brand-orange: #f36a10;
+  --brand-light: #d7e5f1;
+  --brand-line: #c6d7e4;
+  --brand-workspace: #eff5fa;
+  --brand-white: #fff;
+  --brand-ink: #14243a;
+  --brand-muted: #4b6276;
+  --brand-input-border: #7a92a7;
+  --brand-focus-shadow: rgba(var(--brand-blue-rgb), 0.18);
+  --brand-font: system-ui, sans-serif;
+}

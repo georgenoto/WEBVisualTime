@@ -1,9 +1,16 @@
 @model IReadOnlyList<WEBVisualTime.Web.Infrastructure.NodoSeguridad>
+@{
+    var controladorActual = ViewContext.RouteData.Values["controller"]?.ToString();
+    bool ContieneRuta(WEBVisualTime.Web.Infrastructure.NodoSeguridad nodo) =>
+        string.Equals(controladorActual, nodo.Controlador, StringComparison.OrdinalIgnoreCase) ||
+        nodo.Hijos.Any(ContieneRuta);
+}
 @foreach (var nodo in Model)
 {
     if (nodo.Controlador is not null)
     {
-        <a class="nav-link text-white py-2" asp-controller="@nodo.Controlador" asp-action="Index">
+        <a class="nav-link text-white py-2" asp-controller="@nodo.Controlador" asp-action="Index"
+           aria-current="@(string.Equals(controladorActual, nodo.Controlador, StringComparison.OrdinalIgnoreCase) ? "page" : null)">
             @if (nodo.Item.Icono is not null)
             {
                 <i class="bi @nodo.Item.Icono" aria-hidden="true"></i>
@@ -13,7 +20,7 @@
     }
     else
     {
-        <details class="mb-1">
+        <details class="mb-1" open="@nodo.Hijos.Any(ContieneRuta)">
             <summary class="text-white py-2">@nodo.Item.Titulo</summary>
             <div class="ms-3">
                 @await Html.PartialAsync("_MenuSeguridad", nodo.Hijos)

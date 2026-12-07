@@ -1,7 +1,7 @@
 :root {
-    font-family: system-ui, sans-serif;
-    color: #14243a;
-    background: #edf2f7;
+    font-family: var(--brand-font);
+    color: var(--brand-ink);
+    background: var(--brand-light);
 }
 
 .login {
@@ -17,19 +17,20 @@
     box-sizing: border-box;
     width: min(100%, 27rem);
     padding: clamp(1.5rem, 6vw, 2.75rem);
-    background: #fff;
-    border: 1px solid #d9e4ef;
+    background: var(--brand-white);
+    border: 1px solid var(--brand-line);
+    border-top: .35rem solid var(--brand-blue);
     border-radius: 1rem;
-    box-shadow: 0 1rem 3rem #14243a12;
+    box-shadow: 0 1rem 3rem var(--brand-focus-shadow);
 }
 
 .login-brand {
     margin: 0;
     font-weight: 700;
-    color: #234d76;
+    color: var(--brand-blue);
 }
 
-.login h1 { margin: .4rem 0 1.4rem; }
+.login h1 { margin: .4rem 0 1.4rem; color: var(--brand-navy); }
 
 .login form { display: grid; gap: .6rem; }
 .login label { font-weight: 600; }
@@ -44,18 +45,18 @@
     border-radius: .45rem;
 }
 
-.login input { border: 1px solid #71849a; }
+.login input { border: 1px solid var(--brand-input-border); }
 .login-error { color: #9d2638; }
 .login .validation-summary-valid, .login .field-validation-valid { display: none; }
 
 .login button {
     margin-top: .55rem;
     border: 0;
-    background: #1f476e;
-    color: #fff;
+    background: var(--brand-blue);
+    color: var(--brand-white);
     font-weight: 700;
     cursor: pointer;
 }
 
-.login button:hover { background: #173653; }
-.login :focus-visible { outline: 3px solid #2575bf; outline-offset: 2px; }
+.login button:hover { background: var(--brand-navy); }
+.login :focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }

@@ -14,7 +14,7 @@
 {
     <form asp-action="Preparar" method="post" enctype="multipart/form-data" class="card card-body mb-4">
         <label for="archivo" class="form-label fw-semibold">Excel de condiciones particulares</label>
-        <div class="input-group">
+        <div class="file-upload-group">
             <input type="file" id="archivo" name="archivo" accept=".xlsx" class="form-control" required aria-describedby="ayuda-archivo" />
             <button type="submit" class="btn btn-primary">Revisar archivo</button>
         </div>
