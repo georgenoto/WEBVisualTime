@@ -15,18 +15,19 @@ public sealed class SeguridadController(ISeguridadStore store, SeguridadAcceso a
 {
     [HttpGet]
     public async Task<IActionResult> Index(string? rol, string? menu, bool nuevo, CancellationToken ct,
-        string? seccion = null, string? vista = null)
+        string? seccion = null, string? vista = null, bool usoModulos = false)
     {
         var seleccionado = nuevo ? string.Empty : Codigo(rol) ?? "ADMINISTRADOR";
-        var catalogo = await store.CatalogoAsync(seleccionado, ct);
         var puedeAdministrar = await acceso.PermiteAsync(User, new(SeguridadMvc.Seguridad, SeguridadMvc.Administrar), ct);
         var tab = seccion is "permisos" or "usuarios" or "modulos" or "menu" or "auditoria" ? seccion : "roles";
         if (tab == "auditoria" && !puedeAdministrar)
             return Forbid();
+        usoModulos = tab == "auditoria" && usoModulos;
+        var catalogo = await store.CatalogoAsync(seleccionado, ct, usoModulos);
         var borradorRol = tab == "roles" && puedeAdministrar && TempData["SeguridadBorradorRol"] is string borrador
             ? JsonSerializer.Deserialize<RolSeguridad>(borrador) : null;
         return View(new SeguridadViewModel(catalogo, seleccionado, Codigo(menu), puedeAdministrar, tab, Codigo(vista),
-            borradorRol));
+            borradorRol, usoModulos));
     }
 
     [HttpPost, SeguridadPermiso(SeguridadMvc.Seguridad, SeguridadMvc.Administrar)]
@@ -157,4 +158,4 @@ public sealed class SeguridadController(ISeguridadStore store, SeguridadAcceso a
 }
 
 public sealed record SeguridadViewModel(CatalogoSeguridad Catalogo, string Rol, string? Menu,
-    bool PuedeAdministrar, string Seccion, string? Vista, RolSeguridad? BorradorRol);
+    bool PuedeAdministrar, string Seccion, string? Vista, RolSeguridad? BorradorRol, bool UsoModulos);

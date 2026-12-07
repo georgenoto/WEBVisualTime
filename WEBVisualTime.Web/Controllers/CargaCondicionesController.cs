@@ -19,6 +19,7 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
         if (SeguridadMvc.UsuarioId(User) is not int usuario)
             return NotFound();
 
+        await RegistrarUsoAsync("ABRIR", ct);
         ViewData["PuedePreparar"] = await PermiteAsync(SeguridadMvc.Preparar, ct);
         return View(await store.RecientesAsync(usuario, ct));
     }
@@ -57,6 +58,7 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
         }
         var lote = new LoteCondiciones(Guid.NewGuid(), usuario, nombre, Convert.ToHexString(SHA256.HashData(bytes)),
             DateTimeOffset.UtcNow, revision);
+        await RegistrarUsoAsync("PREPARAR", ct);
         await store.CrearAsync(lote, ct);
         return RedirectToAction(nameof(Lote), new { id = lote.Id });
     }
@@ -78,6 +80,7 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
     {
         if (await LotePropioAsync(id, ct) is not { } lote)
             return NotFound();
+        await RegistrarUsoAsync("CONFIRMAR", ct);
         await store.ConfirmarAsync(id, lote.Autor, ct);
         return RedirectToAction(nameof(Lote), new { id });
     }
@@ -102,4 +105,7 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
 
     private Task<bool> PermiteAsync(string accion, CancellationToken ct) =>
         seguridad.PermiteAsync(User, new(SeguridadMvc.CargaCondiciones, accion), ct);
+
+    private Task RegistrarUsoAsync(string accion, CancellationToken ct) =>
+        seguridad.RegistrarUsoModuloAsync(User, SeguridadMvc.CargaCondiciones, accion, ct);
 }

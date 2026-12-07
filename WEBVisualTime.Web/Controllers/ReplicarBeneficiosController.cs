@@ -21,6 +21,7 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
     }
     public async Task<IActionResult> Index(int producto = 0, string? id = null, CancellationToken ct = default)
     {
+        await RegistrarUsoAsync("ABRIR", ct);
         var m = new ReplicaBeneficiosViewModel { Producto = producto, PuedePreparar = await PuedeAsync(SeguridadMvc.Preparar, ct) };
         try
         {
@@ -54,6 +55,7 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
             if (VisualTimeAccess.OracleUserCode(User) is not int usuario)
                 throw new ArgumentException("Falta el código Oracle (USERCODE) de la cuenta de FrontOffice.");
             var plan = new BeneficioPlan(5, producto, moduloBase, destinos, usuario);
+            await RegistrarUsoAsync(id is null ? "PREPARAR" : "CAMBIAR_CONFIGURACION", ct);
             if (id is null) id = await store.CrearAsync(plan, ct);
             else await store.EditarAsync(id, revision ?? "", plan, ct);
             return RedirectToAction(nameof(Operacion), new { id });
@@ -83,6 +85,7 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
             if (accion is not ("ejecutar" or "pausar" or "reanudar")) return Forbid();
             if (accion == "ejecutar" && !confirmar) throw new ArgumentException("Confirme el alcance antes de continuar.");
             if (!await store.TablasDisponiblesAsync(ct)) return StatusCode(StatusCodes.Status503ServiceUnavailable, TablasNoDisponibles);
+            await RegistrarUsoAsync(accion.ToUpperInvariant(), ct);
             await store.AccionAsync(id, accion, revision, ct);
             logger.LogInformation("Acción {Action} sobre la réplica {Id} solicitada por la cuenta {UserId}.",
                 accion, id, User.FindFirstValue(ClaimTypes.NameIdentifier));
@@ -103,4 +106,7 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
         var s = await store.EstadoAsync(id, ct);
         return File(JsonSerializer.SerializeToUtf8Bytes(s, new JsonSerializerOptions { WriteIndented = true }), "application/json", $"beneficios-{s.Id}.json");
     }
+
+    private Task RegistrarUsoAsync(string accion, CancellationToken ct) =>
+        acceso.RegistrarUsoModuloAsync(User, SeguridadMvc.ReplicarBeneficios, accion, ct);
 }

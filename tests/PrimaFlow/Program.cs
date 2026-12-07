@@ -25,7 +25,8 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     });
 var permisos = DispatchProxy.Create<ISeguridadStore, SeguridadDePrueba>();
 builder.Services.AddSingleton(permisos);
-var concedidos = ((SeguridadDePrueba)permisos).Permisos;
+var seguridad = (SeguridadDePrueba)permisos;
+var concedidos = seguridad.Permisos;
 foreach (var accion in SeguridadMvc.AccionesModulo(SeguridadMvc.CargarPrimas))
     concedidos.Add(new(SeguridadMvc.CargarPrimas, accion));
 builder.Services.AddAuthorizationBuilder()
@@ -79,6 +80,9 @@ using (var respuesta = await http.PostAsync("/CargarPrimas/Ejecutar", new FormUr
 concedidos.Add(eliminar);
 html=await Post("Ejecutar",Token(html),("id",FakeStore.Id),("revision",revision),("confirmar","true"));
 Check(store.State=="EN_COLA"&&store.ConfirmadoPor==123&&html.Contains("Carga y conciliación"),"Confirm queues import with FrontOffice USERID");
+Check(seguridad.Usos.Count(uso => uso == (123, SeguridadMvc.CargarPrimas, "EJECUTAR")) == 1 &&
+    seguridad.Usos.Contains((123, SeguridadMvc.CargarPrimas, "ABRIR")),
+    "opening and authorized execution are audited with FrontOffice USERID");
 html=await Post("Pausar",Token(html),("id",FakeStore.Id));Check(store.State=="PAUSADO"&&html.Contains("Reanudar carga"),"Pause");
 html=await Post("CambiarConfiguracion",Token(html),("id",FakeStore.Id));Check(store.State=="BORRADOR"&&html.Contains("2026-01-02"),"Paused import can revise date retaining selection");
 html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("fechaEfecto",""));Check(store.State=="BORRADOR","Missing effective date cannot produce a reviewed plan");
@@ -87,7 +91,9 @@ Check(store.Plan?.EliminarPrimasPrevias==false&&store.Plan!.RegionalesAEliminar.
 Check(html.Contains("No se eliminarán primas existentes"),"Review explains when nothing is deleted");
 store.State="PAUSADO";
 html=await Post("Reanudar",Token(html),("id",FakeStore.Id));Check(store.State=="EN_COLA"&&store.ConfirmadoPor==123,"Resume records the authorizing account");
+var entradasAntesDeConsultar = seguridad.Usos.Count;
 var response=await http.GetAsync("/CargarPrimas/Estado/"+FakeStore.Id);Check(response.StatusCode==HttpStatusCode.OK&&(await response.Content.ReadAsStringAsync()).Contains("EN_COLA"),"Polling JSON");
+Check(seguridad.Usos.Count == entradasAntesDeConsultar, "automatic status polling does not generate audit rows");
 response=await http.GetAsync("/CargarPrimas/DescargarInforme/"+FakeStore.Id);Check(response.Content.Headers.ContentType?.MediaType=="application/json"&&response.Content.Headers.ContentDisposition?.FileName?.Contains("primas-")==true,"Download report");
 store.Plan=store.Plan! with{TarifasAnterioresCerradas=60};store.State="COMPLETADO";
 html=await Get("/CargarPrimas/Progreso/"+FakeStore.Id);Check(html.Contains("Tarifas anteriores cerradas")&&html.Contains("02/01/2026"),"Completion displays closed versions and effective date");

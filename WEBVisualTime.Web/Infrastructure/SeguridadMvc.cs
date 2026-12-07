@@ -121,6 +121,11 @@ public sealed class SeguridadAcceso(ISeguridadStore store, ILogger<SeguridadAcce
         usuario.Identity?.IsAuthenticated == true && SeguridadMvc.UsuarioId(usuario) is int id &&
             (await PermisosAsync(id, ct)).Contains(permiso);
 
+    public Task RegistrarUsoModuloAsync(ClaimsPrincipal usuario, string modulo, string accion, CancellationToken ct) =>
+        SeguridadMvc.UsuarioId(usuario) is int id
+            ? store.RegistrarUsoModuloAsync(id, modulo, accion, ct)
+            : throw new InvalidOperationException("La cuenta autenticada debe tener un USERID para registrar su actividad.");
+
     public async Task<IReadOnlyList<NodoSeguridad>> MenuAsync(ClaimsPrincipal usuario, CancellationToken ct)
     {
         if (usuario.Identity?.IsAuthenticated != true ||

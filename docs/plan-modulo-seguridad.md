@@ -65,13 +65,17 @@ Una vez instaladas las tablas, los permisos Oracle y el administrador en QA, ini
 | Usuarios | Asignar y revocar un rol por `USERID`. |
 | Módulos | Registrar pantallas de catálogo existentes y definir su nombre y estado. Al registrar un catálogo se agregan sus acciones comunes a la matriz. |
 | Menú | Crear grupos y enlaces, moverlos y ajustar su orden. |
-| Auditoría | Consultar los últimos cambios y su responsable. |
+| Auditoría | Consultar cambios administrativos, publicaciones y uso de los módulos. |
 
 El script inicial carga los módulos base. Para colocar un catálogo en un grupo, registrarlo primero en **Módulos** y después crear su enlace en **Menú**.
 
 La conexión usa `ConnectionStrings__DefaultConnection` de forma predeterminada. Configure `ConnectionStrings__Seguridad` si se utiliza una cuenta Oracle separada. Si se utiliza una cuenta distinta de `INSUDB`, concederle los mismos privilegios de objeto sobre las tablas `TIMETMP.NSB_SEG_*` y lectura sobre `FRONTOFFICE.USERMEMBER` para mostrar usuarios asignados y comprobar que quede un administrador habilitado.
 
 La vista activa y los permisos vigentes controlan el acceso directo y los enlaces configurados en **Menú**. `VER` da acceso al módulo y cada operación requiere su propio permiso. Una revocación se aplica en la siguiente solicitud. Si la aplicación no puede consultar los permisos, deniega el acceso.
+
+En **Auditoría → Uso de módulos** se muestran las últimas 50 entradas de Cargar Primas, Replicar Tabla de Beneficios y Carga de Condiciones Particulares. Se guarda el `USERID` de FrontOffice, la fecha y hora de Oracle, el código del módulo y la acción solicitada. Las aperturas y las solicitudes de operación se registran en `TIMETMP.NSB_SEG_AUDITORIA` con el evento `USO_MODULO`. Las publicaciones completadas conservan sus comprobantes propios.
+
+La cuenta de conexión de Seguridad usa el permiso `INSERT` existente sobre `TIMETMP.NSB_SEG_AUDITORIA`. Las acciones auditadas requieren que la escritura de bitácora se confirme antes de continuar.
 
 ## Actualización de un ambiente existente
 

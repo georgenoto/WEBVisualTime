@@ -149,13 +149,24 @@ Check(!consulta.Contains("Guardar elemento") && !consulta.Contains("Últimos cam
 Check(!consulta.Contains("<summary class=\"text-white py-2\">Grupo piloto"), "empty menu group hidden");
 Check((await PostAsync()).StatusCode == HttpStatusCode.Forbidden, "write denied with VER alone");
 Check((await http.GetAsync("/Seguridad?seccion=auditoria")).StatusCode == HttpStatusCode.Forbidden, "audit route denied with VER alone");
+Check((await http.GetAsync("/Seguridad?seccion=auditoria&usoModulos=true")).StatusCode == HttpStatusCode.Forbidden,
+    "usage audit also requires administration permission");
+Check(store.Usos.All(uso => uso.Actor == 101 && uso.Objeto == SeguridadMvc.CargaCondiciones) &&
+    store.Usos.Any(uso => uso.Clave == "ABRIR") && store.Usos.Count(uso => uso.Clave == "CONFIRMAR") == 1 &&
+    store.Usos.Count(uso => uso.Clave == "PREPARAR") == 1, "conditions audit logs authorized usage and excludes other accounts and requests");
 
 store.Permisos.Add(new("SEGURIDAD", "ADMINISTRAR"));
 store.Permisos.Add(new("VER_PRIMAS", "VER"));
 var admin = await http.GetStringAsync("/Seguridad");
 Check(admin.Contains("Guardar rol") && !admin.Contains("Últimos cambios") && !admin.Contains("Guardar elemento"),
     "role creation is available by default with separate sections");
-Check((await http.GetStringAsync("/Seguridad?seccion=auditoria")).Contains("Últimos cambios"), "separate audit screen");
+var historial = WebUtility.HtmlDecode(await http.GetStringAsync("/Seguridad?seccion=auditoria"));
+Check(historial.Contains("Últimos cambios") && !historial.Contains("<td>CONFIRMAR</td>"), "administrative events remain separate");
+var bitacora = WebUtility.HtmlDecode(await http.GetStringAsync("/Seguridad?seccion=auditoria&usoModulos=true"));
+Check(bitacora.Contains("Últimos accesos y solicitudes") && bitacora.Contains("<td>101</td>") &&
+    bitacora.Contains("<td>CARGA_CONDICIONES</td>") && bitacora.Contains("<td>CONFIRMAR</td>") &&
+    bitacora.Contains(store.Usos[0].Fecha),
+    "the usage audit displays the FrontOffice account, timestamp, module and action");
 var sidebar = Sidebar(admin);
 Check(sidebar.Contains("Grupo piloto") && sidebar.Contains("Primas desde Oracle") && !sidebar.Contains("Réplica desde Oracle"),
     "dynamic menu exposes only granted views");
@@ -317,6 +328,7 @@ sealed class FakeSeguridadStore : ISeguridadStore
     public VistaSeguridad? Vista { get; set; }
     public bool? CatalogoInsudb { get; set; }
     public IReadOnlyList<string> AccionesVista { get; private set; } = [];
+    public List<EventoSeguridad> Usos { get; } = [];
     private readonly MenuSeguridad[] menu =
     [
         new("GRUPO", null, null, "Grupo piloto", null, 10, true),
@@ -329,10 +341,15 @@ sealed class FakeSeguridadStore : ISeguridadStore
         Task.FromResult<IReadOnlySet<PermisoSeguridad>>(Permisos.ToHashSet());
     public Task<IReadOnlyList<MenuSeguridad>> MenuAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<MenuSeguridad>>(menu);
-    public Task<CatalogoSeguridad> CatalogoAsync(string rol, CancellationToken ct) =>
+    public Task<CatalogoSeguridad> CatalogoAsync(string rol, CancellationToken ct, bool soloUsoModulos = false) =>
         Task.FromResult(new CatalogoSeguridad(
             [new("ADMINISTRADOR", "Administrador", null, true)], Vista is null ? [] : [Vista],
-            [], new HashSet<PermisoSeguridad>(), [], menu, []));
+            [], new HashSet<PermisoSeguridad>(), [], menu, soloUsoModulos ? Usos.ToArray() : []));
+    public Task RegistrarUsoModuloAsync(int actor, string modulo, string accion, CancellationToken ct)
+    {
+        Usos.Add(new(DateTimeOffset.UtcNow.ToString("yyyy-MM-dd HH:mm:ss zzz"), actor, "USO_MODULO", modulo, accion, null));
+        return Task.CompletedTask;
+    }
     public Task<bool?> EstadoVistaAsync(string vista, CancellationToken ct) =>
         Task.FromResult(vista == SeguridadMvc.TablasInsudb ? CatalogoInsudb : Vista?.Codigo == vista ? Vista.Activo : null);
     public Task<IReadOnlySet<string>> VistasInactivasAsync(CancellationToken ct) =>

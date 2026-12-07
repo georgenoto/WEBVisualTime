@@ -4,9 +4,10 @@ public interface ISeguridadStore
 {
     Task<IReadOnlySet<PermisoSeguridad>> PermisosAsync(int userId, CancellationToken ct);
     Task<IReadOnlyList<MenuSeguridad>> MenuAsync(CancellationToken ct);
-    Task<CatalogoSeguridad> CatalogoAsync(string rol, CancellationToken ct);
+    Task<CatalogoSeguridad> CatalogoAsync(string rol, CancellationToken ct, bool soloUsoModulos = false);
     Task<bool?> EstadoVistaAsync(string vista, CancellationToken ct);
     Task<IReadOnlySet<string>> VistasInactivasAsync(CancellationToken ct);
+    Task RegistrarUsoModuloAsync(int actor, string modulo, string accion, CancellationToken ct);
     Task GuardarRolAsync(int actor, RolSeguridad rol, CancellationToken ct);
     Task GuardarVistaAsync(int actor, VistaSeguridad vista, IReadOnlyList<string> acciones, CancellationToken ct);
     Task AsignarPermisoAsync(int actor, string rol, PermisoSeguridad permiso, bool conceder, CancellationToken ct);

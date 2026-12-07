@@ -69,10 +69,13 @@ Check(store.ColaConsultada.Task.IsCompletedSuccessfully, "Worker checks persiste
 Check((await http.GetAsync(ruta)).StatusCode == HttpStatusCode.Forbidden, "Index requires VER");
 Check((await http.GetAsync(detalle)).StatusCode == HttpStatusCode.Forbidden, "Detail requires VER");
 Check((await http.GetAsync(estado)).StatusCode == HttpStatusCode.Forbidden, "Progress requires VER");
+Check(seguridad.Usos.Count == 0, "unauthorized requests do not generate usage events");
 concesiones.Add(leer);
 var consulta = await Get(ruta + "?producto=2");
 Check(consulta.Contains("Replicar Tabla de Beneficios") && consulta.Contains("Operaciones recientes") &&
     !consulta.Contains("Consultar módulos") && !consulta.Contains("Preparar revisión"), "VER grants menu and history");
+Check(seguridad.Usos.SequenceEqual([(123, SeguridadMvc.ReplicarBeneficios, "ABRIR")]),
+    "opens are audited with FrontOffice USERID");
 var consultaDetalle = await Get(detalle);
 Check(!consultaDetalle.Contains("Ejecutar réplica") && !consultaDetalle.Contains("Volver y modificar selección") &&
     !consultaDetalle.Contains("Descargar informe"), "VER hides protected actions");
@@ -95,6 +98,9 @@ Check(html.Contains("Salud &lt;especial&gt;")&&html.Contains("11/11/2026 09:20:0
 Check(html.Contains("Ver detalle")&&html.Contains("Destinos")&&html.Contains("Estado"),"Descriptive history");
 var denied=await http.PostAsync("/ReplicarBeneficios/Preparar",new FormUrlEncodedContent(new Dictionary<string,string>()));
 Check(denied.StatusCode==HttpStatusCode.BadRequest,"CSRF blocks preparation without token");
+html=await Post("Preparar",Token(html),("producto","2"),("moduloBase","5"),("destinos","10"));
+Check(seguridad.Usos.Contains((123, SeguridadMvc.ReplicarBeneficios, "PREPARAR")),
+    "creating a new review records the preparation request");
 html=await Get("/ReplicarBeneficios/Operacion/"+FakeStore.Id);
 Check(html.Contains("Volver y modificar selección"),"Review has back link");
 Check(html.Contains("Ejecutar réplica") && html.Contains("Descargar informe"), "Granted actions are visible in detail");
@@ -122,6 +128,9 @@ var current=store.Revision; var validToken=Token(html);
 html=await Post("Accion",Token(html),("id",FakeStore.Id),("accion","ejecutar"),("revision",stale),("confirmar","true"));
 Check(store.State=="REVISADO","Stale review cannot execute");
 html=await Post("Accion",Token(html),("id",FakeStore.Id),("accion","ejecutar"),("revision",current),("confirmar","true"));
+Check(seguridad.Usos.Contains((123, SeguridadMvc.ReplicarBeneficios, "CAMBIAR_CONFIGURACION")) &&
+    seguridad.Usos.Contains((123, SeguridadMvc.ReplicarBeneficios, "EJECUTAR")),
+    "changes to configuration and execution requests are audited");
 Check(store.State=="EN_COLA","Current review queues operation");
 Check(!html.Contains("Pausar entre segmentos")&&!html.Contains("Actualizar progreso")&&html.Contains("beneficios-progreso"),"Active operation has automatic progress without extra buttons");
 html=await Get("/ReplicarBeneficios?id="+FakeStore.Id);

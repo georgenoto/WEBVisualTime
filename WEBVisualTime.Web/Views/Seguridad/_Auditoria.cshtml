@@ -1,16 +1,55 @@
 @model WEBVisualTime.Web.Controllers.SeguridadViewModel
-<h2 class="h5">Últimos cambios</h2>
+<nav class="nav nav-pills mb-3" aria-label="Tipo de auditoría">
+    <a class="nav-link @(!Model.UsoModulos ? "active" : "")" asp-action="Index" asp-route-seccion="auditoria"
+       aria-current="@(!Model.UsoModulos ? "page" : null)">Cambios y publicaciones</a>
+    <a class="nav-link @(Model.UsoModulos ? "active" : "")" asp-action="Index" asp-route-seccion="auditoria"
+       asp-route-usoModulos="true" aria-current="@(Model.UsoModulos ? "page" : null)">Uso de módulos</a>
+</nav>
+@if (Model.UsoModulos)
+{
+    <h2 class="h5">Últimos accesos y solicitudes</h2>
+}
+else
+{
+    <h2 class="h5">Últimos cambios</h2>
+}
+@if (Model.Catalogo.Auditoria.Count == 0)
+{
+    <p class="text-muted">Todavía no hay registros.</p>
+}
+else
+{
 <div class="table-responsive">
     <table class="table table-sm">
-        <thead><tr><th>Fecha</th><th>Actor</th><th>Evento</th><th>Objeto</th><th>Usuario afectado</th></tr></thead>
+        <thead>
+        @if (Model.UsoModulos)
+        {
+            <tr><th>Fecha</th><th>USERID</th><th>Módulo</th><th>Acción</th></tr>
+        }
+        else
+        {
+            <tr><th>Fecha</th><th>Actor</th><th>Evento</th><th>Objeto</th><th>Usuario afectado</th></tr>
+        }
+        </thead>
         <tbody>
         @foreach (var evento in Model.Catalogo.Auditoria)
         {
             <tr>
-                <td>@evento.Fecha</td><td>@(evento.Actor?.ToString() ?? "Oracle")</td><td>@evento.Evento</td>
-                <td>@evento.Objeto <span class="text-muted">@evento.Clave</span></td><td>@evento.UsuarioAfectado</td>
+                <td>@evento.Fecha</td><td>@(evento.Actor?.ToString() ?? "Oracle")</td>
+                @if (Model.UsoModulos)
+                {
+                    <td>@evento.Objeto</td>
+                    <td>@evento.Clave</td>
+                }
+                else
+                {
+                    <td>@evento.Evento</td>
+                    <td>@evento.Objeto <span class="text-muted">@evento.Clave</span></td>
+                    <td>@evento.UsuarioAfectado</td>
+                }
             </tr>
         }
         </tbody>
     </table>
 </div>
+}

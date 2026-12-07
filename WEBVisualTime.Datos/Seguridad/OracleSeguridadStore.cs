@@ -71,7 +71,7 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
             r => r.GetString(0), ct)).ToHashSet(StringComparer.Ordinal);
     }
 
-    public async Task<CatalogoSeguridad> CatalogoAsync(string rol, CancellationToken ct)
+    public async Task<CatalogoSeguridad> CatalogoAsync(string rol, CancellationToken ct, bool soloUsoModulos = false)
     {
         using var connection = await AbrirAsync(ct);
         var roles = await ConsultarAsync(connection, RolSql + " ORDER BY NOMBRE, CODIGO", LeerRol, ct);
@@ -95,15 +95,28 @@ public sealed class OracleSeguridadStore(IConfiguration configuration, ILogger<O
             ORDER BY ur.ACTIVO DESC, 2, ur.USERID
             """, r => new UsuarioRolSeguridad(r.GetInt32(0), r.GetString(1), r.GetInt32(2) == 1), ct, ("rol", rol));
         var menu = await ConsultarAsync(connection, MenuSql + OrdenMenu, LeerMenu, ct);
-        var eventos = await ConsultarAsync(connection, """
+        var filtroAuditoria = soloUsoModulos ? "EVENTO = 'USO_MODULO'" : "EVENTO <> 'USO_MODULO'";
+        var eventos = await ConsultarAsync(connection, $"""
             SELECT * FROM (
                 SELECT TO_CHAR(FECHA, 'YYYY-MM-DD HH24:MI:SS TZH:TZM'), ACTOR_USERID,
                        EVENTO, OBJETO, CLAVE_OBJETO, USUARIO_AFECTADO
-                FROM TIMETMP.NSB_SEG_AUDITORIA ORDER BY FECHA DESC, ID DESC
+                FROM TIMETMP.NSB_SEG_AUDITORIA WHERE {filtroAuditoria}
+                ORDER BY FECHA DESC, ID DESC
             ) WHERE ROWNUM <= 50
             """, r => new EventoSeguridad(r.GetString(0), Entero(r, 1), r.GetString(2), r.GetString(3),
                 r.GetString(4), Entero(r, 5)), ct);
         return new(roles, vistas, acciones, permisos.ToHashSet(), usuarios, menu, eventos);
+    }
+
+    public async Task RegistrarUsoModuloAsync(int actor, string modulo, string accion, CancellationToken ct)
+    {
+        using var connection = await AbrirAsync(ct);
+        using var transaction = connection.BeginTransaction();
+        await EjecutarAsync(connection, """
+            INSERT INTO TIMETMP.NSB_SEG_AUDITORIA (ACTOR_USERID, EJECUTOR_BD, EVENTO, OBJETO, CLAVE_OBJETO)
+            VALUES (:actor, SYS_CONTEXT('USERENV','SESSION_USER'), 'USO_MODULO', :modulo, :accion)
+            """, ct, ("actor", actor), ("modulo", modulo), ("accion", accion));
+        transaction.Commit();
     }
 
     public Task GuardarRolAsync(int actor, RolSeguridad rol, CancellationToken ct) =>
