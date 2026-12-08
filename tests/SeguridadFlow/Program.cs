@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using WEBVisualTime.Entidades.ConsultaBeneficios;
 using WEBVisualTime.Entidades.CondicionesParticulares;
 using WEBVisualTime.Entidades.Seguridad;
 using WEBVisualTime.Servicios.CondicionesParticulares;
@@ -41,6 +42,8 @@ builder.Services.AddSingleton<ISeguridadStore>(store);
 builder.Services.AddSingleton<CondicionesExcelReader>();
 var lotes = new LotesCondicionesDePrueba();
 builder.Services.AddSingleton<ICargaCondicionesStore>(lotes);
+var beneficios = new BeneficiosDePrueba();
+builder.Services.AddSingleton<IConsultaBeneficiosStore>(beneficios);
 builder.Services.AddSingleton<IFrontOfficeAuthentication, FakeFrontOffice>();
 builder.Services.AddSingleton(DispatchProxy.Create<IACTIONSService, CatalogoSinDatos>());
 builder.Services.AddControllersWithViews(options => options.Filters.Add<SeguridadCatalogoFilter>())
@@ -74,7 +77,25 @@ var verReplica = new PermisoSeguridad(SeguridadMvc.ReplicarBeneficios, Seguridad
 store.Permisos.Add(verReplica);
 Check(Sidebar(await http.GetStringAsync("/Seguridad")).Contains("Réplica desde Oracle"),
     "granted replication is visible without configuration");
+Check((await http.GetAsync("/ConsultarBeneficios")).StatusCode == HttpStatusCode.Forbidden,
+    "replication does not grant access to the standalone benefits query");
 store.Permisos.Remove(verReplica);
+var verBeneficios = new PermisoSeguridad(SeguridadMvc.VerBeneficios, SeguridadMvc.Ver);
+store.Permisos.Add(verBeneficios);
+Check(Sidebar(await http.GetStringAsync("/Seguridad")).Contains("Beneficios desde Oracle"),
+    "Security can expose the standalone benefits query");
+var consultaBeneficios = WebUtility.HtmlDecode(await http.GetStringAsync(
+    "/ConsultarBeneficios?ramo=5&producto=2&modulo=7&cobertura=9&edad=30&fecha=2026-12-04&historico=true&pagina=2&tamano=20"));
+Check(beneficios.Filtro is { Ramo: 5, Producto: 2, Modulo: 7, Cobertura: 9, Edad: 30, Historico: true } filtroBeneficios &&
+    filtroBeneficios.Fecha == new DateOnly(2026, 12, 4) && beneficios.Pagina == 2,
+    "benefits query forwards dependent filters, date and page");
+Check(consultaBeneficios.Contains("Configuración del beneficio 81") &&
+    consultaBeneficios.Contains("Deducible de prueba") && consultaBeneficios.Contains("Página 2 de 3") &&
+    consultaBeneficios.Contains("Fecha=2026-12-04"),
+    "benefits query renders detail and preserves filters in paging");
+Check((await http.PostAsync("/ConsultarBeneficios/Index", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.MethodNotAllowed,
+    "benefits query only accepts GET");
+store.Permisos.Remove(verBeneficios);
 Check(!sinPermisos.Contains("Condiciones desde Oracle") &&
     (await http.GetAsync("/CargaCondiciones")).StatusCode == HttpStatusCode.Forbidden, "conditions require VER");
 var verCondiciones = new PermisoSeguridad(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ver);
@@ -273,8 +294,29 @@ sealed class SoloSeguridad : IApplicationFeatureProvider<ControllerFeature>
     {
         foreach (var controller in feature.Controllers.Where(t => t.AsType() != typeof(SeguridadController) &&
             t.AsType() != typeof(CargaCondicionesController) &&
+            t.AsType() != typeof(ConsultarBeneficiosController) &&
             t.AsType() != typeof(WEBVisualTime.Web.Insudb.Controllers.ACTIONSController)).ToArray())
             feature.Controllers.Remove(controller);
+    }
+}
+
+sealed class BeneficiosDePrueba : IConsultaBeneficiosStore
+{
+    public FiltroBeneficios? Filtro { get; private set; }
+    public int Pagina { get; private set; }
+
+    public Task<CatalogosBeneficios> CatalogosAsync(int? ramo, int? producto, int? modulo, CancellationToken ct) =>
+        Task.FromResult(new CatalogosBeneficios([new(5, "Salud")], [new(2, "Producto de prueba")],
+            [new(7, "Plan de prueba")], [new(9, "Cobertura de prueba")], [], [], [], []));
+
+    public Task<PaginaBeneficios> ConsultarAsync(FiltroBeneficios filtro, int pagina, int tamano, CancellationToken ct)
+    {
+        Filtro = filtro;
+        Pagina = pagina;
+        return Task.FromResult(new PaginaBeneficios(
+            [new("Plan de prueba", "Cobertura de prueba", 81, "Consulta médica",
+                new DateTime(2026, 12, 1), null, "Vigente", 250.50m, 10m,
+                [new("Tipo de deducible", "Deducible de prueba")])], 45));
     }
 }
 
@@ -343,6 +385,7 @@ sealed class FakeSeguridadStore : ISeguridadStore
         new("GRUPO", null, null, "Grupo piloto", null, 10, true),
         new("VER_PRIMAS", "GRUPO", "VER_PRIMAS", "Primas desde Oracle", null, 10, true),
         new("REPLICAR", "GRUPO", "REPLICAR_BENEFICIOS", "Réplica desde Oracle", null, 20, true),
+        new("VER_BENEFICIOS", "GRUPO", "VER_BENEFICIOS", "Beneficios desde Oracle", null, 40, true),
         new("CONDICIONES", "GRUPO", "CARGA_CONDICIONES", "Condiciones desde Oracle", null, 30, true)
     ];
 
