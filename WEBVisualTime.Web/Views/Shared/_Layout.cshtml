@@ -1,8 +1,12 @@
+@using System.Reflection
 @inject WEBVisualTime.Web.Infrastructure.SeguridadAcceso Seguridad
 @{
     var controladorActual = ViewContext.RouteData.Values["controller"]?.ToString();
     var accionActual = ViewContext.RouteData.Values["action"]?.ToString();
     var enInicio = string.Equals(controladorActual, "Home", StringComparison.OrdinalIgnoreCase);
+    var ensambladoWeb = typeof(WEBVisualTime.Web.Infrastructure.SeguridadAcceso).Assembly;
+    var version = ensambladoWeb.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        .Split('+', 2)[0] ?? ensambladoWeb.GetName().Version?.ToString();
 }
 <!DOCTYPE html>
 <html lang="es">
@@ -86,7 +90,7 @@
                 @RenderBody()
             </main>
             <footer class="app-footer text-center py-2">
-                &copy; @DateTime.Now.Year - WEBVisualTime.Web
+                &copy; @DateTime.Now.Year - WEBVisualTime.Web · <span>Versión @version</span>
             </footer>
         </div>
     </div>

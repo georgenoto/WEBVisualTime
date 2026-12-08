@@ -158,6 +158,9 @@ Check(store.Usos.All(uso => uso.Actor == 101 && uso.Objeto == SeguridadMvc.Carga
 store.Permisos.Add(new("SEGURIDAD", "ADMINISTRAR"));
 store.Permisos.Add(new("VER_PRIMAS", "VER"));
 var admin = await http.GetStringAsync("/Seguridad");
+var versionPublicada = typeof(SeguridadController).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
+    .InformationalVersion.Split('+', 2)[0];
+Check(WebUtility.HtmlDecode(admin).Contains($"Versión {versionPublicada}"), "the footer shows the version embedded in the published assembly");
 Check(admin.Contains("Guardar rol") && !admin.Contains("Últimos cambios") && !admin.Contains("Guardar elemento"),
     "role creation is available by default with separate sections");
 var historial = WebUtility.HtmlDecode(await http.GetStringAsync("/Seguridad?seccion=auditoria"));
