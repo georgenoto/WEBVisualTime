@@ -38,6 +38,8 @@ builder.Services.AddScoped<ICargaCondicionesStore,
 builder.Services.AddHostedService<CargaCondicionesWorker>();
 
 builder.Services.AddScoped<IFrontOfficeAccounts, OracleFrontOfficeAccounts>();
+builder.Services.AddScoped<INombresFrontOffice, OracleFrontOfficeAccounts>();
+builder.Services.AddScoped<ConsultaUsuariosAuditoria>();
 builder.Services.AddScoped<IFrontOfficeAuthentication, FrontOfficeAuthentication>();
 builder.Services.AddSingleton(new MembershipPasswordVerifier(builder.Configuration["FrontOfficeAuth:DecryptionKey"]));
 builder.Services.AddSingleton<FrontOfficeLoginAttempts>();

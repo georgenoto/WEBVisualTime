@@ -6,7 +6,8 @@ using WEBVisualTime.Web.Infrastructure;
 namespace WEBVisualTime.Web.Controllers;
 
 [SeguridadPermiso(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Ver)]
-public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, SeguridadAcceso acceso, ILogger<ReplicarBeneficiosController> logger) : Controller
+public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, SeguridadAcceso acceso,
+    ILogger<ReplicarBeneficiosController> logger, ConsultaUsuariosAuditoria usuarios) : Controller
 {
     const string TablasNoDisponibles = "Las tablas de control de réplica de beneficios no están disponibles en Oracle.";
 
@@ -38,6 +39,7 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
                 m.Producto = m.Operacion.Plan.Producto;
             }
             m.Productos = await store.ProductosAsync(ct); m.Recientes = await store.RecientesAsync(ct);
+            ViewData["UsuariosAuditoria"] = await usuarios.ResolverAsync(m.Recientes.Select(item => item.ConfirmadoPor), ct);
             if (m.PuedePreparar && m.Producto > 0) m.Modulos = await store.ModulosAsync(m.Producto, ct);
         }
             catch (Exception ex) when (ex is not OperationCanceledException) { Error(ex); }
@@ -67,9 +69,13 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
     {
         try
         {
+            var operacion = await store.EstadoAsync(id, ct);
+            var eventos = await store.EventosAsync(id, ct);
+            ViewData["UsuariosAuditoria"] = await usuarios.ResolverAsync(eventos.Select(evento => evento.Actor).Append(operacion.ConfirmadoPor), ct);
             return View(new ReplicaBeneficiosViewModel
             {
-                Operacion = await store.EstadoAsync(id, ct),
+                Operacion = operacion,
+                Eventos = eventos,
                 PuedePreparar = await PuedeAsync(SeguridadMvc.Preparar, ct),
                 PuedeEjecutar = await PuedeAsync(SeguridadMvc.Ejecutar, ct),
                 PuedeGenerarReporte = await PuedeAsync(SeguridadMvc.Reporte, ct)
@@ -107,7 +113,16 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
     public async Task<IActionResult> Informe(string id, CancellationToken ct)
     {
         var s = await store.EstadoAsync(id, ct);
-        return File(JsonSerializer.SerializeToUtf8Bytes(s, new JsonSerializerOptions { WriteIndented = true }), "application/json", $"beneficios-{s.Id}.json");
+        var eventos = await store.EventosAsync(id, ct);
+        var nombres = await usuarios.ResolverAsync(eventos.Select(evento => evento.Actor).Append(s.ConfirmadoPor), ct);
+        var informe = new
+        {
+            s.Id, s.Estado, s.Plan, s.BaseFilas, s.Total, s.Preparados, s.Eliminados, s.Error, s.Revision, s.Destinos, s.ConfirmadoPor,
+            ConfirmadoPorNombre = nombres.Encontrado(s.ConfirmadoPor),
+            Eventos = eventos.Select(e => new { e.Fecha, e.Accion, e.Detalle, e.Actor, Nombre = nombres.Encontrado(e.Actor) })
+        };
+        return File(JsonSerializer.SerializeToUtf8Bytes(informe, new JsonSerializerOptions { WriteIndented = true }),
+            "application/json", $"beneficios-{s.Id}.json");
     }
 
     private Task RegistrarUsoAsync(string accion, CancellationToken ct) =>

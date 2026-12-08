@@ -4,7 +4,7 @@ using WEBVisualTime.Entidades.Autenticacion;
 
 namespace WEBVisualTime.Datos.Autenticacion;
 
-public sealed class OracleFrontOfficeAccounts(IConfiguration configuration) : IFrontOfficeAccounts
+public sealed class OracleFrontOfficeAccounts(IConfiguration configuration) : IFrontOfficeAccounts, INombresFrontOffice
 {
     private const string AccountColumns = """
         USERID, EMAIL, COALESCE(FULLNAME, REALUSERNAME, USERNAME, EMAIL) AS DISPLAYNAME,
@@ -25,12 +25,38 @@ public sealed class OracleFrontOfficeAccounts(IConfiguration configuration) : IF
             WHERE USERID = :value
             """, OracleDbType.Int32, userId, includesPassword: false, cancellationToken);
 
+    public async Task<IReadOnlyDictionary<int, string>> ConsultarAsync(IReadOnlyList<int> usuarios, CancellationToken ct)
+    {
+        var nombres = new Dictionary<int, string>();
+        using var connection = CrearConexion();
+        await connection.OpenAsync(ct);
+        foreach (var grupo in usuarios.Chunk(1000))
+        {
+            using var command = connection.CreateCommand();
+            command.BindByName = true;
+            command.CommandTimeout = 8;
+            var parametros = grupo.Select((_, i) => $"u{i}").ToArray();
+            command.CommandText = $"""
+                SELECT USERID, COALESCE(TRIM(FULLNAME), TRIM(REALUSERNAME), TRIM(USERNAME))
+                FROM FRONTOFFICE.USERMEMBER WHERE USERID IN ({string.Join(",", parametros.Select(p => ":" + p))})
+                """;
+            for (var i = 0; i < grupo.Length; i++)
+                command.Parameters.Add(parametros[i], OracleDbType.Int32).Value = grupo[i];
+            using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                if (!reader.IsDBNull(1))
+                    nombres[reader.GetInt32(0)] = reader.GetString(1);
+        }
+        return nombres;
+    }
+
+    private OracleConnection CrearConexion() => new(configuration.GetConnectionString("FrontOffice")
+        ?? configuration.GetConnectionString("DefaultConnection"));
+
     private async Task<FrontOfficeMember?> ReadAsync(string sql, OracleDbType type, object value,
         bool includesPassword, CancellationToken cancellationToken)
     {
-        var connectionString = configuration.GetConnectionString("FrontOffice")
-            ?? configuration.GetConnectionString("DefaultConnection");
-        using var connection = new OracleConnection(connectionString);
+        using var connection = CrearConexion();
         await connection.OpenAsync(cancellationToken);
         using var command = connection.CreateCommand();
         command.BindByName = true;

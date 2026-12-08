@@ -17,6 +17,8 @@ using WEBVisualTime.Web.Infrastructure;
 var builder=WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
 builder.Services.AddSeguridadMvc();
+builder.Services.AddSingleton<WEBVisualTime.Entidades.Autenticacion.INombresFrontOffice, NombresFrontOfficeDePrueba>();
+builder.Services.AddScoped<ConsultaUsuariosAuditoria>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options => options.Events.OnRedirectToAccessDenied = context =>
     {
@@ -89,6 +91,8 @@ using (var respuesta = await http.PostAsync("/CargarPrimas/Ejecutar", new FormUr
 concedidos.Add(eliminar);
 html=await Post("Ejecutar",Token(html),("id",FakeStore.Id),("revision",revision),("confirmar","true"));
 Check(store.State=="EN_COLA"&&store.ConfirmadoPor==123&&html.Contains("Carga y conciliación"),"Confirm queues import with FrontOffice USERID");
+Check(html.Contains("Importó: jprueba") && html.Contains("Confirmó: jprueba"),
+    "the history uses the username when only a username is available");
 Check(seguridad.Usos.Count(uso => uso == (123, SeguridadMvc.CargarPrimas, "EJECUTAR")) == 1 &&
     seguridad.Usos.Contains((123, SeguridadMvc.CargarPrimas, "ABRIR")),
     "opening and authorized execution are audited with FrontOffice USERID");
@@ -107,6 +111,8 @@ response=await http.GetAsync("/CargarPrimas/DescargarInforme/"+FakeStore.Id);Che
 store.Plan=store.Plan! with{TarifasAnterioresCerradas=60};store.State="COMPLETADO";
 html=await Get("/CargarPrimas/Progreso/"+FakeStore.Id);Check(html.Contains("Tarifas anteriores cerradas")&&html.Contains("02/01/2026"),"Completion displays closed versions and effective date");
 response=await http.GetAsync("/CargarPrimas/DescargarInforme/"+FakeStore.Id);var report=await response.Content.ReadAsStringAsync();Check(report.Contains("TarifasAnterioresCerradas")&&report.Contains("2026-01-02"),"Audit report includes renewal result");
+Check(report.Contains("\"AutorNombre\": \"jprueba\"") && report.Contains("\"ConfirmadoPorNombre\": \"jprueba\""),
+    "the premiums report includes both account names");
 html=await Post("Preparar",Token(html),("id",FakeStore.Id),("roles","2"),("roles","21"),("regionales","1"),("fechaEfecto","2026-01-02"),("eliminarPrimas","true"),("todasRegionales","true"));
 Check(store.Plan?.EliminarTodasLasRegionales==true&&store.Plan!.EliminarPrimasPrevias&&store.Plan.RegionalesAEliminar.Length==0,"All-regionales purge stored without an explicit list");
 Check(html.Contains("todas las regionales"),"Review states the all-regionales purge");
@@ -136,7 +142,7 @@ public sealed class FakeStore:IPrimaImportacionStore
  { Autor=autor; return Task.FromResult(Id); }
  public Task<PrimaDocumento> DocumentoAsync(string id,CancellationToken ct)=>Task.FromResult(Doc);
  public Task<PrimaPlan?> PlanAsync(string id,CancellationToken ct)=>Task.FromResult(Plan);
- public Task<PrimaEstado> EstadoAsync(string id,CancellationToken ct)=>Task.FromResult(new PrimaEstado(Id,Doc.Archivo,State,Plan?.Total??0,0,0,0,null,DateTime.Today));
+ public Task<PrimaEstado> EstadoAsync(string id,CancellationToken ct)=>Task.FromResult(new PrimaEstado(Id,Doc.Archivo,State,Plan?.Total??0,0,0,0,null,DateTime.Today,Autor,ConfirmadoPor));
  public async Task<List<PrimaEstado>> RecientesAsync(CancellationToken ct)=>[await EstadoAsync(Id,ct)];
  public Task<PrimaCatalogos> CatalogosAsync(CancellationToken ct)=>Task.FromResult(new PrimaCatalogos([new(2,"Titular"),new(21,"Padres")],[new(1,"Santa Cruz")]));
  public Task ConfigurarAsync(string id,PrimaPlan plan,CancellationToken ct){Plan=plan;State="REVISADO";return Task.CompletedTask;}

@@ -138,8 +138,9 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ISeguridadStore
         await Execute(c,$"UPDATE {Jobs} SET ESTADO='BORRADOR',PLAN_HASH=NULL,CONFIRMADO_POR=NULL,PREPARADOS=0,TOTAL=0,INSERTADOS=0,EXISTENTES=0,ERROR=NULL WHERE ID=:id",ct,("id",id));
         tx.Commit();
     }
-    static PrimaEstado ReadEstado(System.Data.Common.DbDataReader r) => new(r.GetString(0),r.GetString(1),r.GetString(2),Convert.ToInt64(r.GetValue(3)),Convert.ToInt64(r.GetValue(4)),Convert.ToInt64(r.GetValue(5)),Convert.ToInt64(r.GetValue(6)),r.IsDBNull(7)?null:r.GetString(7),r.GetDateTime(8));
-    const string StatusColumns = "ID,ARCHIVO,ESTADO,TOTAL,PREPARADOS,INSERTADOS,EXISTENTES,ERROR,CREADO";
+    static PrimaEstado ReadEstado(System.Data.Common.DbDataReader r) => new(r.GetString(0),r.GetString(1),r.GetString(2),Convert.ToInt64(r.GetValue(3)),Convert.ToInt64(r.GetValue(4)),Convert.ToInt64(r.GetValue(5)),Convert.ToInt64(r.GetValue(6)),r.IsDBNull(7)?null:r.GetString(7),r.GetDateTime(8),
+        r.IsDBNull(9) ? null : r.GetInt32(9), r.IsDBNull(10) ? null : r.GetInt32(10));
+    const string StatusColumns = "ID,ARCHIVO,ESTADO,TOTAL,PREPARADOS,INSERTADOS,EXISTENTES,ERROR,CREADO,AUTOR,CONFIRMADO_POR";
     public async Task<PrimaEstado> EstadoAsync(string id, CancellationToken ct)
     {
         Id(id); using var c = await Open(ct); using var cmd = Command(c, $"SELECT {StatusColumns} FROM {Jobs} WHERE ID=:id", ("id",id));

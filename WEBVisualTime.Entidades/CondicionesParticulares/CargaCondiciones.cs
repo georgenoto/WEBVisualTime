@@ -43,7 +43,8 @@ public sealed record LoteCondiciones(Guid Id, int Autor, string Archivo, string 
     RevisionCondiciones Revision, EstadoCargaCondiciones Estado = EstadoCargaCondiciones.Revisada,
     int? ConfirmadoPor = null, DateTimeOffset? Actualizado = null, string? Mensaje = null);
 
-public sealed record ResumenLoteCondiciones(Guid Id, string Archivo, DateTime Efecto, int Filas, EstadoCargaCondiciones Estado);
+public sealed record ResumenLoteCondiciones(Guid Id, string Archivo, DateTime Efecto, int Filas, EstadoCargaCondiciones Estado,
+    int? ConfirmadoPor = null);
 
 public interface ICargaCondicionesStore
 {

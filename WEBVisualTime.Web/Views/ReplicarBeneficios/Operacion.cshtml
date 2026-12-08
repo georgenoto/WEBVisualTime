@@ -1,9 +1,10 @@
 @model WEBVisualTime.Web.Models.ReplicaBeneficiosViewModel
-@{ var s = Model.Operacion!; ViewData["Title"] = "Réplica de beneficios"; var active = s.Estado is "EN_COLA" or "PREPARANDO" or "RESTAURAR"; }
+@using WEBVisualTime.Web.Infrastructure
+@{ var s = Model.Operacion!; ViewData["Title"] = "Réplica de beneficios"; var active = s.Estado is "EN_COLA" or "PREPARANDO" or "RESTAURAR"; var usuarios = (UsuariosAuditoria)ViewData["UsuariosAuditoria"]!; }
 <h1>Réplica de beneficios</h1>
 @if (TempData["BeneficiosError"] is string error) { <div class="alert alert-danger" role="alert">@error</div> }
 <p>Operación: <code>@s.Id</code></p>
-<p><strong>Estado: @s.Estado</strong> · Producto @s.Plan.Producto · Base @s.Plan.Base · Usuario declarado @s.Plan.Usuario</p>
+<p><strong>Estado: @s.Estado</strong> · Producto @s.Plan.Producto · Base @s.Plan.Base · Confirmó: @usuarios.Mostrar(s.ConfirmadoPor)</p>
 <p>Origen: @s.BaseFilas filas. Destinos: @s.Plan.Destinos.Length. Total a copiar: @s.Total.</p>
 <p>Preparación confirmada: @s.Preparados / @s.Total registros. Segmentos: @((s.Preparados + 999) / 1000) / @((s.Total + 999) / 1000).</p>
 <progress class="w-100" value="@s.Preparados" max="@s.Total" aria-label="Preparación de beneficios"></progress>
@@ -34,6 +35,22 @@
 }
 @if (s.Estado == "RESTAURADO") { <div class="alert alert-success">Configuración anterior restaurada en todos los destinos.</div> }
 @if (active) { <p id="beneficios-progreso" data-url="@Url.Action("Estado", new { id = s.Id })" data-estado="@s.Estado" data-preparados="@s.Preparados">Puede cerrar esta página: el proceso continúa en el servidor. La publicación final se confirma o revierte completa. El progreso se actualiza automáticamente.</p> }
+@if (Model.Eventos.Count > 0)
+{
+    <h2 class="h5 mt-4">Últimos eventos de la réplica</h2>
+    <div class="table-responsive">
+        <table class="table table-sm">
+            <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr></thead>
+            <tbody>
+            @foreach (var evento in Model.Eventos)
+            {
+                <tr><td>@evento.Fecha.ToString("dd/MM/yyyy HH:mm:ss")</td><td>@usuarios.Mostrar(evento.Actor)</td>
+                    <td>@evento.Accion</td><td>@evento.Detalle</td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
 <div class="mt-4 d-flex gap-3">
     @if (Model.PuedeGenerarReporte)
     {

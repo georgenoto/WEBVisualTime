@@ -10,5 +10,6 @@ public sealed class ReplicaBeneficiosViewModel
     public List<BeneficioOpcion> Productos { get; set; } = [];
     public List<BeneficioOpcion> Modulos { get; set; } = [];
     public List<BeneficioResumen> Recientes { get; set; } = [];
+    public IReadOnlyList<EventoReplicaBeneficios> Eventos { get; set; } = [];
     public BeneficioEstado? Operacion { get; set; }
 }

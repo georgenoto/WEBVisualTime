@@ -1,10 +1,12 @@
 @using WEBVisualTime.Entidades.CondicionesParticulares
+@using WEBVisualTime.Web.Infrastructure
 @model LoteCondiciones
 @{
     ViewData["Title"] = "Detalle de la carga";
     var enCurso = Model.Estado is EstadoCargaCondiciones.EnCola or EstadoCargaCondiciones.Publicando;
     var publicado = Model.Estado == EstadoCargaCondiciones.Publicada;
     var cambios = Model.Revision.Cambios;
+    var usuarios = (UsuariosAuditoria)ViewData["UsuariosAuditoria"]!;
 }
 
 <a asp-action="Index" class="d-inline-block mb-3">Volver a las cargas</a>
@@ -18,6 +20,10 @@
     <dd class="col-sm-9">@Model.Revision.Efecto.ToString("dd/MM/yyyy")</dd>
     <dt class="col-sm-3">Filas</dt>
     <dd class="col-sm-9">@cambios.Length</dd>
+    <dt class="col-sm-3">Preparó</dt>
+    <dd class="col-sm-9">@usuarios.Mostrar(Model.Autor)</dd>
+    <dt class="col-sm-3">Confirmó</dt>
+    <dd class="col-sm-9">@usuarios.Mostrar(Model.ConfirmadoPor)</dd>
 </dl>
 
 @if (Model.Revision.HayConflictos)

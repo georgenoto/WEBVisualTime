@@ -17,6 +17,8 @@ using WEBVisualTime.Web.Infrastructure;
 var builder=WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
 builder.Services.AddSeguridadMvc();
+builder.Services.AddSingleton<WEBVisualTime.Entidades.Autenticacion.INombresFrontOffice, NombresFrontOfficeDePrueba>();
+builder.Services.AddScoped<ConsultaUsuariosAuditoria>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options => options.Events.OnRedirectToAccessDenied = context =>
     {
@@ -79,6 +81,8 @@ Check(seguridad.Usos.SequenceEqual([(123, SeguridadMvc.ReplicarBeneficios, "ABRI
 var consultaDetalle = await Get(detalle);
 Check(!consultaDetalle.Contains("Ejecutar réplica") && !consultaDetalle.Contains("Volver y modificar selección") &&
     !consultaDetalle.Contains("Descargar informe"), "VER hides protected actions");
+Check(consultaDetalle.Contains("<td>jprueba</td>") && consultaDetalle.Contains("<td>Usuario no disponible</td>"),
+    "the replica audit identifies known users and handles historical orphaned accounts");
 await Get(estado);
 Check((await http.PostAsync(ruta + "/Preparar", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.Forbidden,
     "Preparation POST requires PREPARAR");
@@ -106,6 +110,7 @@ html=await Get("/ReplicarBeneficios/Operacion/"+FakeStore.Id);
 Check(html.Contains("Volver y modificar selección"),"Review has back link");
 Check(html.Contains("Ejecutar réplica") && html.Contains("Descargar informe"), "Granted actions are visible in detail");
 Check((await http.GetAsync(informe)).Content.Headers.ContentType?.MediaType == "application/json", "Permission grants report download");
+Check((await http.GetStringAsync(informe)).Contains("\"Nombre\": \"jprueba\""), "the replica report includes the event username");
 concesiones.Remove(reporte);
 Check((await http.GetAsync(informe)).StatusCode == HttpStatusCode.Forbidden, "Revocation applies in the same session");
 concesiones.Add(reporte);
@@ -166,6 +171,9 @@ public sealed class FakeStore:IReplicaBeneficiosStore
  public Task EditarAsync(string id,string rev,BeneficioPlan p,int actor,CancellationToken ct)
  {if(State!="REVISADO"||rev!=Revision)throw new ArgumentException("Revisión inválida");p.Validar();Plan=p;Revision=Guid.NewGuid().ToString();Responsables.Add(("EDITAR",actor));return Task.CompletedTask;}
  public Task<BeneficioEstado> EstadoAsync(string id,CancellationToken ct)=>Task.FromResult(new BeneficioEstado(Id,State,Plan,10,Plan.Destinos.Length*10,0,0,null,Revision,Plan.Destinos.Select(d=>new BeneficioDestino(d,2)).ToList()));
+ public Task<IReadOnlyList<EventoReplicaBeneficios>> EventosAsync(string id,CancellationToken ct) =>
+     Task.FromResult<IReadOnlyList<EventoReplicaBeneficios>>(
+         [new(DateTime.Today, "REVISADO", "Revisión", 123), new(DateTime.Today, "SEGMENTO", null, 999)]);
  public Task AccionAsync(string id,string accion,string? rev,int actor,CancellationToken ct)
  {if(accion=="ejecutar"&&State=="REVISADO"&&rev==Revision)State="EN_COLA";else throw new ArgumentException("Revisión inválida");Responsables.Add((accion,actor));return Task.CompletedTask;}
  public Task<bool> ProcesarAsync(CancellationToken ct)

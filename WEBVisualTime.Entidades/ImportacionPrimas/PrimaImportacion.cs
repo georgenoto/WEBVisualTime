@@ -28,7 +28,8 @@ public sealed record PrimaPlan(PrimaDocumento Documento, int[] Roles, int[] Regi
     }
 }
 public sealed record PrimaEstado(string Id, string Archivo, string Estado, long Total, long Preparados,
-    long Insertados, long Existentes, string? Error, DateTime Creado);
+    long Insertados, long Existentes, string? Error, DateTime Creado,
+    [property: JsonIgnore] int? Autor = null, [property: JsonIgnore] int? ConfirmadoPor = null);
 public sealed record PrimaOpcion(int Codigo, string Nombre);
 public sealed record PrimaCatalogos(List<PrimaOpcion> Roles, List<PrimaOpcion> Regionales);
 public interface IPrimaImportacionStore

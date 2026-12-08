@@ -77,9 +77,10 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
     public async Task<List<BeneficioResumen>> RecientesAsync(CancellationToken ct)
     {
         using var c = await Open(ct);
-        using var cmd = Cmd(c, $"SELECT j.ID,j.ESTADO,j.PLAN,j.CREADO,(SELECT MAX(e.FECHA) FROM {EventTable} e WHERE e.ID=j.ID AND e.ACCION='COMPLETADO') FROM {Jobs} j ORDER BY j.CREADO DESC FETCH FIRST 30 ROWS ONLY");
+        using var cmd = Cmd(c, $"SELECT j.ID,j.ESTADO,j.PLAN,j.CREADO,(SELECT MAX(e.FECHA) FROM {EventTable} e WHERE e.ID=j.ID AND e.ACCION='COMPLETADO'),j.CONFIRMADO_POR FROM {Jobs} j ORDER BY j.CREADO DESC FETCH FIRST 30 ROWS ONLY");
         using var r = await cmd.ExecuteReaderAsync(ct); var result = new List<BeneficioResumen>();
-        while (await r.ReadAsync(ct)) result.Add(new(r.GetString(0), r.GetString(1), JsonSerializer.Deserialize<BeneficioPlan>(r.GetString(2))!, r.GetDateTime(3), r.IsDBNull(4) ? null : r.GetDateTime(4)));
+        while (await r.ReadAsync(ct)) result.Add(new(r.GetString(0), r.GetString(1), JsonSerializer.Deserialize<BeneficioPlan>(r.GetString(2))!, r.GetDateTime(3), r.IsDBNull(4) ? null : r.GetDateTime(4),
+            r.IsDBNull(5) ? null : r.GetInt32(5)));
         return result;
     }
     static async Task Validate(OracleConnection c, BeneficioPlan p, CancellationToken ct)
@@ -144,15 +145,32 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
     {
         CheckId(id); using var c = await Open(ct);
         BeneficioEstado state;
-        using (var cmd = Cmd(c, $"SELECT ESTADO,PLAN,BASE_FILAS,TOTAL,PREPARADOS,ELIMINADOS,ERROR,REVISION FROM {Jobs} WHERE ID=:id", ("id", id)))
+        using (var cmd = Cmd(c, $"SELECT ESTADO,PLAN,BASE_FILAS,TOTAL,PREPARADOS,ELIMINADOS,ERROR,REVISION,CONFIRMADO_POR FROM {Jobs} WHERE ID=:id", ("id", id)))
         using (var r = await cmd.ExecuteReaderAsync(ct))
         {
             if (!await r.ReadAsync(ct)) throw new ArgumentException("Operación inexistente.");
-            state = new(id, r.GetString(0), JsonSerializer.Deserialize<BeneficioPlan>(r.GetString(1))!, Convert.ToInt64(r.GetValue(2)), Convert.ToInt64(r.GetValue(3)), Convert.ToInt64(r.GetValue(4)), Convert.ToInt64(r.GetValue(5)), r.IsDBNull(6) ? null : r.GetString(6), r.GetString(7), []);
+            state = new(id, r.GetString(0), JsonSerializer.Deserialize<BeneficioPlan>(r.GetString(1))!, Convert.ToInt64(r.GetValue(2)), Convert.ToInt64(r.GetValue(3)), Convert.ToInt64(r.GetValue(4)), Convert.ToInt64(r.GetValue(5)), r.IsDBNull(6) ? null : r.GetString(6), r.GetString(7), [],
+                r.IsDBNull(8) ? null : r.GetInt32(8));
         }
         using var d = Cmd(c, $"SELECT NMODULEC,ANTERIORES FROM {Dest} WHERE ID=:id ORDER BY NMODULEC", ("id", id)); using var dr = await d.ExecuteReaderAsync(ct);
         while (await dr.ReadAsync(ct)) state.Destinos.Add(new(Convert.ToInt32(dr.GetValue(0)), Convert.ToInt64(dr.GetValue(1)))); return state;
     }
+    public async Task<IReadOnlyList<EventoReplicaBeneficios>> EventosAsync(string id, CancellationToken ct)
+    {
+        CheckId(id);
+        using var c = await Open(ct);
+        using var cmd = Cmd(c, $"""
+            SELECT FECHA, ACCION, DETALLE, ACTOR_USERID FROM {EventTable}
+            WHERE ID=:id ORDER BY FECHA DESC, EVENTO_ID DESC FETCH FIRST 50 ROWS ONLY
+            """, ("id", id));
+        using var reader = await cmd.ExecuteReaderAsync(ct);
+        var eventos = new List<EventoReplicaBeneficios>();
+        while (await reader.ReadAsync(ct))
+            eventos.Add(new(reader.GetDateTime(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetInt32(3)));
+        return eventos;
+    }
+
     public async Task AccionAsync(string id, string accion, string? revision, int actor, CancellationToken ct)
     {
         CheckId(id); using var c = await Open(ct); using var tx = c.BeginTransaction();

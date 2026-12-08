@@ -1,6 +1,8 @@
 @model WEBVisualTime.Web.Models.PrimaImportacionViewModel
-@{ViewData["Title"]="Progreso de carga de primas";var s=Model.Estado!;}
+@using WEBVisualTime.Web.Infrastructure
+@{ViewData["Title"]="Progreso de carga de primas";var s=Model.Estado!;var usuarios = (UsuariosAuditoria)ViewData["UsuariosAuditoria"]!;}
 <h1>6. Carga y conciliación</h1><p>@s.Archivo · Importación @s.Id</p>
+<p>Importó: @usuarios.Mostrar(s.Autor) · Confirmó: @usuarios.Mostrar(s.ConfirmadoPor)</p>
 @if(TempData["PrimasError"] is string error){<div class="alert alert-danger" style="white-space:pre-wrap">@error</div>}
 <div id="progreso-primas" data-url="@Url.Action("Estado",new{id=Model.Id})" data-estado="@s.Estado">
 <p>Estado: <strong id="estado">@s.Estado</strong></p>

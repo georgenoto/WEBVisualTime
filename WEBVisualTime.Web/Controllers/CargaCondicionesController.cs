@@ -11,7 +11,7 @@ namespace WEBVisualTime.Web.Controllers;
 [SeguridadPermiso(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ver)]
 [AutoValidateAntiforgeryToken]
 public sealed class CargaCondicionesController(CondicionesExcelReader lector,
-    ICargaCondicionesStore store, SeguridadAcceso seguridad) : Controller
+    ICargaCondicionesStore store, SeguridadAcceso seguridad, ConsultaUsuariosAuditoria usuarios) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct)
@@ -21,7 +21,9 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
 
         await RegistrarUsoAsync("ABRIR", ct);
         ViewData["PuedePreparar"] = await PermiteAsync(SeguridadMvc.Preparar, ct);
-        return View(await store.RecientesAsync(usuario, ct));
+        var lotes = await store.RecientesAsync(usuario, ct);
+        ViewData["UsuariosAuditoria"] = await usuarios.ResolverAsync(lotes.Select(lote => lote.ConfirmadoPor), ct);
+        return View(lotes);
     }
 
     [HttpPost]
@@ -71,6 +73,7 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
             return NotFound();
         ViewData["PuedeEjecutar"] = await PermiteAsync(SeguridadMvc.Ejecutar, ct);
         ViewData["PuedeDescargar"] = await PermiteAsync(SeguridadMvc.Reporte, ct);
+        ViewData["UsuariosAuditoria"] = await usuarios.ResolverAsync([lote.Autor, lote.ConfirmadoPor], ct);
         return View(lote);
     }
 
@@ -92,7 +95,15 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
         var lote = await LotePropioAsync(id, ct);
         if (lote is null)
             return NotFound();
-        return File(JsonSerializer.SerializeToUtf8Bytes(lote, new JsonSerializerOptions { WriteIndented = true }),
+        var nombres = await usuarios.ResolverAsync([lote.Autor, lote.ConfirmadoPor], ct);
+        var informe = new
+        {
+            lote.Id, lote.Autor, lote.Archivo, lote.Huella, lote.Creado, lote.Revision, lote.Estado,
+            lote.ConfirmadoPor, lote.Actualizado, lote.Mensaje,
+            AutorNombre = nombres.Encontrado(lote.Autor),
+            ConfirmadoPorNombre = nombres.Encontrado(lote.ConfirmadoPor)
+        };
+        return File(JsonSerializer.SerializeToUtf8Bytes(informe, new JsonSerializerOptions { WriteIndented = true }),
             "application/json", $"condiciones-{lote.Id:N}.json");
     }
 

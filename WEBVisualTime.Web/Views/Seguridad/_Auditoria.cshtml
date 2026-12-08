@@ -1,4 +1,6 @@
 @model WEBVisualTime.Web.Controllers.SeguridadViewModel
+@using WEBVisualTime.Web.Infrastructure
+@{ var usuarios = (UsuariosAuditoria)ViewData["UsuariosAuditoria"]!; }
 <nav class="nav nav-pills mb-3" aria-label="Tipo de auditoría">
     <a class="nav-link @(!Model.UsoModulos ? "active" : "")" asp-action="Index" asp-route-seccion="auditoria"
        aria-current="@(!Model.UsoModulos ? "page" : null)">Cambios y publicaciones</a>
@@ -24,7 +26,7 @@ else
         <thead>
         @if (Model.UsoModulos)
         {
-            <tr><th>Fecha</th><th>USERID</th><th>Módulo</th><th>Acción</th></tr>
+            <tr><th>Fecha</th><th>Usuario</th><th>Módulo</th><th>Acción</th></tr>
         }
         else
         {
@@ -35,7 +37,7 @@ else
         @foreach (var evento in Model.Catalogo.Auditoria)
         {
             <tr>
-                <td>@evento.Fecha</td><td>@(evento.Actor?.ToString() ?? "Oracle")</td>
+                <td>@evento.Fecha</td><td>@usuarios.Mostrar(evento.Actor, "Oracle")</td>
                 @if (Model.UsoModulos)
                 {
                     <td>@evento.Objeto</td>
@@ -45,7 +47,7 @@ else
                 {
                     <td>@evento.Evento</td>
                     <td>@evento.Objeto <span class="text-muted">@evento.Clave</span></td>
-                    <td>@evento.UsuarioAfectado</td>
+                    <td>@usuarios.Mostrar(evento.UsuarioAfectado, "—")</td>
                 }
             </tr>
         }

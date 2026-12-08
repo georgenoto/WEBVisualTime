@@ -13,7 +13,7 @@ namespace WEBVisualTime.Web.Controllers;
 
 [SeguridadPermiso(SeguridadMvc.CargarPrimas, SeguridadMvc.Ver)]
 public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaExcelReader reader,
-    ILogger<CargarPrimasController> logger, SeguridadAcceso seguridad) : Controller
+    ILogger<CargarPrimasController> logger, SeguridadAcceso seguridad, ConsultaUsuariosAuditoria usuarios) : Controller
 {
     void Error(Exception ex)
     {
@@ -29,6 +29,8 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
         };
         try { model.Recientes=await store.RecientesAsync(ct); }
         catch(Exception ex) when (ex is not OperationCanceledException) { Error(ex); }
+        ViewData["UsuariosAuditoria"] = await usuarios.ResolverAsync(
+            model.Recientes.SelectMany(lote => new[] { lote.Autor, lote.ConfirmadoPor }), ct);
         return View(model);
     }
     [HttpPost, ValidateAntiForgeryToken, RequestSizeLimit(22 * 1024 * 1024)]
@@ -127,7 +129,15 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     }
     public async Task<IActionResult> Progreso(string id,CancellationToken ct)
     {
-        try { var estado=await store.EstadoAsync(id,ct);return View(new PrimaImportacionViewModel{Id=id,Estado=estado,Plan=estado.Estado=="COMPLETADO"?await store.PlanAsync(id,ct):null}); }
+        try
+        {
+            var estado = await store.EstadoAsync(id, ct);
+            ViewData["UsuariosAuditoria"] = await usuarios.ResolverAsync([estado.Autor, estado.ConfirmadoPor], ct);
+            return View(new PrimaImportacionViewModel
+            {
+                Id = id, Estado = estado, Plan = estado.Estado == "COMPLETADO" ? await store.PlanAsync(id, ct) : null
+            });
+        }
         catch(Exception ex) when(ex is not OperationCanceledException) { Error(ex); return RedirectToAction(nameof(Index)); }
     }
     public async Task<IActionResult> Estado(string id,CancellationToken ct)
@@ -179,7 +189,28 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     public async Task<IActionResult> DescargarInforme(string id,CancellationToken ct)
     {
         var status=await store.EstadoAsync(id,ct);var plan=await store.PlanAsync(id,ct);
-        return File(JsonSerializer.SerializeToUtf8Bytes(new{Estado=status,TarifasAnterioresCerradas=plan?.TarifasAnterioresCerradas,Revision=plan is null?null:new{Roles=plan.Roles,Regionales=plan.Regionales,UsuarioDeclarado=plan.Usuario,FechaEfecto=plan.FechaEfecto,CierreAnteriores=plan.FechaEfecto.HasValue,Huella=plan.Documento.Huella,Filas=plan.Documento.Filas.Count},Eliminacion=plan is null?null:new{Activa=plan.EliminarPrimasPrevias,Regionales=plan.EliminarTodasLasRegionales?(object)"TODAS":plan.RegionalesAEliminar,PrimasEliminadas=plan.PrimasEliminadas}},new JsonSerializerOptions{WriteIndented=true}),"application/json",$"primas-{id}.json");
+        var nombres = await usuarios.ResolverAsync([status.Autor, status.ConfirmadoPor], ct);
+        var informe = new
+        {
+            Estado = status,
+            status.Autor,
+            status.ConfirmadoPor,
+            AutorNombre = nombres.Encontrado(status.Autor),
+            ConfirmadoPorNombre = nombres.Encontrado(status.ConfirmadoPor),
+            TarifasAnterioresCerradas = plan?.TarifasAnterioresCerradas,
+            Revision = plan is null ? null : new
+            {
+                plan.Roles, plan.Regionales, UsuarioDeclarado = plan.Usuario, plan.FechaEfecto,
+                CierreAnteriores = plan.FechaEfecto.HasValue, plan.Documento.Huella, Filas = plan.Documento.Filas.Count
+            },
+            Eliminacion = plan is null ? null : new
+            {
+                Activa = plan.EliminarPrimasPrevias, Regionales = plan.EliminarTodasLasRegionales ? (object)"TODAS" : plan.RegionalesAEliminar,
+                plan.PrimasEliminadas
+            }
+        };
+        return File(JsonSerializer.SerializeToUtf8Bytes(informe, new JsonSerializerOptions { WriteIndented = true }),
+            "application/json", $"primas-{id}.json");
     }
 
     private Task<bool> PuedeEliminarAsync(CancellationToken ct) =>

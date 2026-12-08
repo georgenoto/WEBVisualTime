@@ -6,6 +6,11 @@ public interface IFrontOfficeAccounts
     Task<FrontOfficeMember?> FindByIdAsync(int userId, CancellationToken cancellationToken);
 }
 
+public interface INombresFrontOffice
+{
+    Task<IReadOnlyDictionary<int, string>> ConsultarAsync(IReadOnlyList<int> usuarios, CancellationToken ct);
+}
+
 public sealed class FrontOfficeMember
 {
     public required int UserId { get; init; }

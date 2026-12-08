@@ -32,6 +32,8 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         return Task.CompletedTask;
     });
 builder.Services.AddSeguridadMvc();
+builder.Services.AddSingleton<WEBVisualTime.Entidades.Autenticacion.INombresFrontOffice, NombresFrontOfficeDePrueba>();
+builder.Services.AddScoped<ConsultaUsuariosAuditoria>();
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 var store = new FakeSeguridadStore();
@@ -130,7 +132,10 @@ using (var respuesta = await http.PostAsync(confirmar, new FormUrlEncodedContent
     Check(respuesta.StatusCode == HttpStatusCode.Redirect && lotes.Lote?.Estado == EstadoCargaCondiciones.EnCola,
         "the owner can confirm the reviewed batch");
 using (var informe = JsonDocument.Parse(await http.GetStringAsync(descargar)))
-    Check(informe.RootElement.GetProperty("Id").GetGuid() == lote.Id, "the report is rendered from the stored batch");
+    Check(informe.RootElement.GetProperty("Id").GetGuid() == lote.Id &&
+        informe.RootElement.GetProperty("ConfirmadoPorNombre").GetString() == "Ana de Prueba",
+        "the report includes the name of the confirmed batch owner");
+Check((await http.GetStringAsync(verDetalle)).Contains("Ana de Prueba"), "the conditions detail displays the account name");
 http.DefaultRequestHeaders.Remove("X-Test-Usuario");
 http.DefaultRequestHeaders.Add("X-Test-Usuario", "102");
 Check((await http.GetAsync(verDetalle)).StatusCode == HttpStatusCode.NotFound &&
@@ -166,7 +171,8 @@ Check(admin.Contains("Guardar rol") && !admin.Contains("Últimos cambios") && !a
 var historial = WebUtility.HtmlDecode(await http.GetStringAsync("/Seguridad?seccion=auditoria"));
 Check(historial.Contains("Últimos cambios") && !historial.Contains("<td>CONFIRMAR</td>"), "administrative events remain separate");
 var bitacora = WebUtility.HtmlDecode(await http.GetStringAsync("/Seguridad?seccion=auditoria&usoModulos=true"));
-Check(bitacora.Contains("Últimos accesos y solicitudes") && bitacora.Contains("<td>101</td>") &&
+Check(bitacora.Contains("Últimos accesos y solicitudes") && bitacora.Contains("<td>Ana de Prueba</td>") &&
+    !bitacora.Contains("<td>101</td>") &&
     bitacora.Contains("<td>CARGA_CONDICIONES</td>") && bitacora.Contains("<td>CONFIRMAR</td>") &&
     bitacora.Contains(store.Usos[0].Fecha),
     "the usage audit displays the FrontOffice account, timestamp, module and action");
@@ -299,7 +305,7 @@ sealed class LotesCondicionesDePrueba : ICargaCondicionesStore
 
     public Task<IReadOnlyList<ResumenLoteCondiciones>> RecientesAsync(int usuario, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ResumenLoteCondiciones>>(Lote is { } lote && lote.Autor == usuario
-            ? [new(lote.Id, lote.Archivo, lote.Revision.Efecto, lote.Revision.Cambios.Length, lote.Estado)]
+            ? [new(lote.Id, lote.Archivo, lote.Revision.Efecto, lote.Revision.Cambios.Length, lote.Estado, lote.ConfirmadoPor)]
             : []);
 
     public Task<LoteCondiciones?> LeerAsync(Guid id, int usuario, CancellationToken ct) =>

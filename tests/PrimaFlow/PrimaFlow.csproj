@@ -3,4 +3,5 @@
  <ItemGroup><Reference Include="../../WEBVisualTime.Web/bin/$(Configuration)/net8.0/*.dll" /></ItemGroup>
  <ItemGroup><Compile Include="../Fixtures/SeguridadDePrueba.cs" /></ItemGroup>
  <ItemGroup><Compile Include="../Fixtures/ExcelPrimasDePrueba.cs" /></ItemGroup>
+ <ItemGroup><Compile Include="../Fixtures/NombresFrontOfficeDePrueba.cs" /></ItemGroup>
 </Project>

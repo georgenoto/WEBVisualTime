@@ -1,8 +1,10 @@
 @using WEBVisualTime.Entidades.CondicionesParticulares
+@using WEBVisualTime.Web.Infrastructure
 @model IReadOnlyList<ResumenLoteCondiciones>
 @{
     ViewData["Title"] = "Carga Condiciones Particulares";
     var errorCarga = TempData["ErrorCargaCondiciones"] as string;
+    var usuarios = (UsuariosAuditoria)ViewData["UsuariosAuditoria"]!;
 }
 
 <h1 class="h3 mb-3">Carga Condiciones Particulares</h1>
@@ -32,7 +34,7 @@ else
 {
     <div class="table-responsive">
         <table class="table table-sm align-middle">
-            <thead><tr><th>Archivo</th><th>Fecha de efecto</th><th>Filas</th><th>Estado</th></tr></thead>
+            <thead><tr><th>Archivo</th><th>Fecha de efecto</th><th>Filas</th><th>Confirmó</th><th>Estado</th></tr></thead>
             <tbody>
                 @foreach (var lote in Model)
                 {
@@ -40,6 +42,7 @@ else
                         <td><a asp-action="Lote" asp-route-id="@lote.Id">@lote.Archivo</a></td>
                         <td>@lote.Efecto.ToString("dd/MM/yyyy")</td>
                         <td>@lote.Filas</td>
+                        <td>@usuarios.Mostrar(lote.ConfirmadoPor)</td>
                         <td>@(lote.Estado == EstadoCargaCondiciones.EnCola ? "En cola" : lote.Estado.ToString())</td>
                     </tr>
                 }

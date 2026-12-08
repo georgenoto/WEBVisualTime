@@ -39,13 +39,14 @@ public sealed partial class OracleCargaCondicionesStore
     {
         using var connection = await AbrirAsync(ct);
         using var cmd = Comando(connection, null, $"""
-            SELECT ID, ARCHIVO, EFECTO, FILAS, ESTADO FROM {Lotes}
+            SELECT ID, ARCHIVO, EFECTO, FILAS, ESTADO, CONFIRMADO_POR FROM {Lotes}
             WHERE AUTOR = :usuario ORDER BY NVL(ACTUALIZADO, CREADO) DESC, ID DESC FETCH FIRST 30 ROWS ONLY
             """, ("usuario", OracleDbType.Int32, usuario));
         using var reader = await cmd.ExecuteReaderAsync(ct);
         var lotes = new List<ResumenLoteCondiciones>();
         while (await reader.ReadAsync(ct))
-            lotes.Add(new(LeerId(reader), reader.GetString(1), reader.GetDateTime(2), reader.GetInt32(3), LeerEstado(reader, 4)));
+            lotes.Add(new(LeerId(reader), reader.GetString(1), reader.GetDateTime(2), reader.GetInt32(3), LeerEstado(reader, 4),
+                reader.IsDBNull(5) ? null : reader.GetInt32(5)));
         return lotes;
     }
 

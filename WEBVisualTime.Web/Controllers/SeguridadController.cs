@@ -10,7 +10,7 @@ namespace WEBVisualTime.Web.Controllers;
 [AutoValidateAntiforgeryToken]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class SeguridadController(ISeguridadStore store, SeguridadAcceso acceso,
-    IFrontOfficeAuthentication frontOffice, ILogger<SeguridadController> logger)
+    IFrontOfficeAuthentication frontOffice, ConsultaUsuariosAuditoria usuarios, ILogger<SeguridadController> logger)
     : Controller
 {
     [HttpGet]
@@ -24,6 +24,9 @@ public sealed class SeguridadController(ISeguridadStore store, SeguridadAcceso a
             return Forbid();
         usoModulos = tab == "auditoria" && usoModulos;
         var catalogo = await store.CatalogoAsync(seleccionado, ct, usoModulos);
+        if (tab == "auditoria")
+            ViewData["UsuariosAuditoria"] = await usuarios.ResolverAsync(
+                catalogo.Auditoria.SelectMany(evento => new[] { evento.Actor, evento.UsuarioAfectado }), ct);
         var borradorRol = tab == "roles" && puedeAdministrar && TempData["SeguridadBorradorRol"] is string borrador
             ? JsonSerializer.Deserialize<RolSeguridad>(borrador) : null;
         return View(new SeguridadViewModel(catalogo, seleccionado, Codigo(menu), puedeAdministrar, tab, Codigo(vista),

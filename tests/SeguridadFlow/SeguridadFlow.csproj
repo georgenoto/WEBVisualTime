@@ -8,5 +8,6 @@
   <ItemGroup>
     <Reference Include="../../WEBVisualTime.Web/bin/$(Configuration)/net8.0/*.dll" />
     <Compile Include="../Fixtures/ExcelCondicionesDePrueba.cs" />
+    <Compile Include="../Fixtures/NombresFrontOfficeDePrueba.cs" />
   </ItemGroup>
 </Project>
