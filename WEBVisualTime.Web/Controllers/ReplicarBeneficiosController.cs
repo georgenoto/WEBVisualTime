@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using WEBVisualTime.Entidades.ReplicaBeneficios;
@@ -48,6 +47,8 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
     [SeguridadPermiso(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Preparar)]
     public async Task<IActionResult> Preparar(int producto, int moduloBase, int[] destinos, string? id, string? revision, CancellationToken ct)
     {
+        if (SeguridadMvc.UsuarioId(User) is not int actor)
+            return Forbid();
         try
         {
             if (!ModelState.IsValid) throw new ArgumentException("Revise los códigos seleccionados.");
@@ -56,8 +57,8 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
                 throw new ArgumentException("Falta el código Oracle (USERCODE) de la cuenta de FrontOffice.");
             var plan = new BeneficioPlan(5, producto, moduloBase, destinos, usuario);
             await RegistrarUsoAsync(id is null ? "PREPARAR" : "CAMBIAR_CONFIGURACION", ct);
-            if (id is null) id = await store.CrearAsync(plan, ct);
-            else await store.EditarAsync(id, revision ?? "", plan, ct);
+            if (id is null) id = await store.CrearAsync(plan, actor, ct);
+            else await store.EditarAsync(id, revision ?? "", plan, actor, ct);
             return RedirectToAction(nameof(Operacion), new { id });
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { Error(ex); return RedirectToAction(nameof(Index), new { producto, id }); }
@@ -80,15 +81,17 @@ public sealed class ReplicarBeneficiosController(IReplicaBeneficiosStore store, 
     [SeguridadPermiso(SeguridadMvc.ReplicarBeneficios, SeguridadMvc.Ejecutar)]
     public async Task<IActionResult> Accion(string id, string accion, string? revision, bool confirmar, CancellationToken ct)
     {
+        if (SeguridadMvc.UsuarioId(User) is not int actor)
+            return Forbid();
         try
         {
             if (accion is not ("ejecutar" or "pausar" or "reanudar")) return Forbid();
             if (accion == "ejecutar" && !confirmar) throw new ArgumentException("Confirme el alcance antes de continuar.");
             if (!await store.TablasDisponiblesAsync(ct)) return StatusCode(StatusCodes.Status503ServiceUnavailable, TablasNoDisponibles);
             await RegistrarUsoAsync(accion.ToUpperInvariant(), ct);
-            await store.AccionAsync(id, accion, revision, ct);
+            await store.AccionAsync(id, accion, revision, actor, ct);
             logger.LogInformation("Acción {Action} sobre la réplica {Id} solicitada por la cuenta {UserId}.",
-                accion, id, User.FindFirstValue(ClaimTypes.NameIdentifier));
+                accion, id, actor);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { Error(ex); }
         return RedirectToAction(nameof(Operacion), new { id });

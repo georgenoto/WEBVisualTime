@@ -1,5 +1,5 @@
 -- Instalacion nueva como TIMETMP. Requiere SELECT sobre INSUDB.TAR_HEALT_PREM para el CTAS.
--- Si ya existen en TIMETMP, aplicar oracle-primas-confirmado-por.sql y revisar los grants existentes.
+-- Si ya existen en TIMETMP, aplicar oracle-primas-confirmado-por.sql y oracle-auditoria-actor-procesos.sql.
 -- Tablas persistentes de trabajo: no son GLOBAL TEMPORARY TABLE.
 -- No cambia ni elimina tarifas existentes. DDL Oracle realiza commit implícito.
 CREATE TABLE TIMETMP.NSB_TEMP_PRIMA_IMPORT (
@@ -11,6 +11,7 @@ CREATE TABLE TIMETMP.NSB_TEMP_PRIMA_IMPORT (
  ORIGINAL BLOB NOT NULL,
  PLAN CLOB,
  PLAN_HASH VARCHAR2(64 CHAR),
+ AUTOR NUMBER(9),
  CONFIRMADO_POR NUMBER(9),
  CREADO DATE DEFAULT SYSDATE NOT NULL,
  TOTAL NUMBER(12) DEFAULT 0 NOT NULL,

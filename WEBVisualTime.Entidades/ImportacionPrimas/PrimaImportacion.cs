@@ -33,7 +33,7 @@ public sealed record PrimaOpcion(int Codigo, string Nombre);
 public sealed record PrimaCatalogos(List<PrimaOpcion> Roles, List<PrimaOpcion> Regionales);
 public interface IPrimaImportacionStore
 {
-    Task<string> CrearAsync(PrimaDocumento documento, byte[] original, CancellationToken ct);
+    Task<string> CrearAsync(PrimaDocumento documento, byte[] original, int autor, CancellationToken ct);
     Task<PrimaDocumento> DocumentoAsync(string id, CancellationToken ct);
     Task<PrimaPlan?> PlanAsync(string id, CancellationToken ct);
     Task<PrimaEstado> EstadoAsync(string id, CancellationToken ct);

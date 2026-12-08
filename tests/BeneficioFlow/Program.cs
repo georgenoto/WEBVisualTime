@@ -101,6 +101,7 @@ Check(denied.StatusCode==HttpStatusCode.BadRequest,"CSRF blocks preparation with
 html=await Post("Preparar",Token(html),("producto","2"),("moduloBase","5"),("destinos","10"));
 Check(seguridad.Usos.Contains((123, SeguridadMvc.ReplicarBeneficios, "PREPARAR")),
     "creating a new review records the preparation request");
+Check(store.Responsables.SequenceEqual([("CREAR",123)]), "the replica repository receives the FrontOffice USERID");
 html=await Get("/ReplicarBeneficios/Operacion/"+FakeStore.Id);
 Check(html.Contains("Volver y modificar selección"),"Review has back link");
 Check(html.Contains("Ejecutar réplica") && html.Contains("Descargar informe"), "Granted actions are visible in detail");
@@ -132,6 +133,8 @@ Check(seguridad.Usos.Contains((123, SeguridadMvc.ReplicarBeneficios, "CAMBIAR_CO
     seguridad.Usos.Contains((123, SeguridadMvc.ReplicarBeneficios, "EJECUTAR")),
     "changes to configuration and execution requests are audited");
 Check(store.State=="EN_COLA","Current review queues operation");
+Check(store.Responsables.SequenceEqual([("CREAR",123),("EDITAR",123),("EDITAR",123),("ejecutar",123)]),
+    "only successful replica actions record the FrontOffice USERID in the process");
 Check(!html.Contains("Pausar entre segmentos")&&!html.Contains("Actualizar progreso")&&html.Contains("beneficios-progreso"),"Active operation has automatic progress without extra buttons");
 html=await Get("/ReplicarBeneficios?id="+FakeStore.Id);
 Check(!html.Contains("Guardar cambios y revisar"),"Running operation cannot return to edit");
@@ -157,12 +160,14 @@ public sealed class FakeStore:IReplicaBeneficiosStore
  public Task<List<BeneficioOpcion>> ProductosAsync(CancellationToken ct)=>Task.FromResult(new List<BeneficioOpcion>{new(2,"Salud <especial>")});
  public Task<List<BeneficioOpcion>> ModulosAsync(int p,CancellationToken ct)=>Task.FromResult(new List<BeneficioOpcion>{new(5,"Base"),new(10,"A"),new(15,"B")});
  public Task<List<BeneficioResumen>> RecientesAsync(CancellationToken ct)=>Task.FromResult(new List<BeneficioResumen>{new(Id,"COMPLETADO",Plan,new(2026,11,11,9,20,0),new(2026,11,11,9,25,0))});
- public Task<string> CrearAsync(BeneficioPlan p,CancellationToken ct){p.Validar();Plan=p;return Task.FromResult(Id);}
- public Task EditarAsync(string id,string rev,BeneficioPlan p,CancellationToken ct)
- {if(State!="REVISADO"||rev!=Revision)throw new ArgumentException("Revisión inválida");p.Validar();Plan=p;Revision=Guid.NewGuid().ToString();return Task.CompletedTask;}
+ public List<(string Accion,int Actor)> Responsables { get; } = [];
+ public Task<string> CrearAsync(BeneficioPlan p,int actor,CancellationToken ct)
+ {p.Validar();Plan=p;Responsables.Add(("CREAR",actor));return Task.FromResult(Id);}
+ public Task EditarAsync(string id,string rev,BeneficioPlan p,int actor,CancellationToken ct)
+ {if(State!="REVISADO"||rev!=Revision)throw new ArgumentException("Revisión inválida");p.Validar();Plan=p;Revision=Guid.NewGuid().ToString();Responsables.Add(("EDITAR",actor));return Task.CompletedTask;}
  public Task<BeneficioEstado> EstadoAsync(string id,CancellationToken ct)=>Task.FromResult(new BeneficioEstado(Id,State,Plan,10,Plan.Destinos.Length*10,0,0,null,Revision,Plan.Destinos.Select(d=>new BeneficioDestino(d,2)).ToList()));
- public Task AccionAsync(string id,string accion,string? rev,CancellationToken ct)
- {if(accion=="ejecutar"&&State=="REVISADO"&&rev==Revision)State="EN_COLA";else throw new ArgumentException("Revisión inválida");return Task.CompletedTask;}
+ public Task AccionAsync(string id,string accion,string? rev,int actor,CancellationToken ct)
+ {if(accion=="ejecutar"&&State=="REVISADO"&&rev==Revision)State="EN_COLA";else throw new ArgumentException("Revisión inválida");Responsables.Add((accion,actor));return Task.CompletedTask;}
  public Task<bool> ProcesarAsync(CancellationToken ct)
  {
   ColaConsultada.TrySetResult();

@@ -37,11 +37,12 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ISeguridadStore
     static async Task<long> Count(OracleConnection c, string sql, CancellationToken ct, params (string, object?)[] args)
     { using var cmd = Command(c, sql, args); return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct)); }
     static void Id(string id) { if (!Guid.TryParseExact(id, "N", out _)) throw new ArgumentException("Identificador de importación inválido."); }
-    public async Task<string> CrearAsync(PrimaDocumento documento, byte[] original, CancellationToken ct)
+    public async Task<string> CrearAsync(PrimaDocumento documento, byte[] original, int autor, CancellationToken ct)
     {
         var id = Guid.NewGuid().ToString("N"); using var c = await Open(ct);
-        await Execute(c, $"INSERT INTO {Jobs}(ID,ARCHIVO,HUELLA,ESTADO,DOCUMENTO,ORIGINAL,CREADO,TOTAL,PREPARADOS,INSERTADOS,EXISTENTES) VALUES(:id,:archivo,:hash,'BORRADOR',:doc,:original,SYSDATE,0,0,0,0)", ct,
-            ("id", id), ("archivo", documento.Archivo), ("hash", documento.Huella), ("doc", JsonSerializer.Serialize(documento)),("original",original));
+        await Execute(c, $"INSERT INTO {Jobs}(ID,ARCHIVO,HUELLA,ESTADO,DOCUMENTO,ORIGINAL,AUTOR,CREADO,TOTAL,PREPARADOS,INSERTADOS,EXISTENTES) VALUES(:id,:archivo,:hash,'BORRADOR',:doc,:original,:autor,SYSDATE,0,0,0,0)", ct,
+            ("id", id), ("archivo", documento.Archivo), ("hash", documento.Huella),
+            ("doc", JsonSerializer.Serialize(documento)), ("original", original), ("autor", autor));
         return id;
     }
     async Task<string?> Json(string id, string column, CancellationToken ct)
@@ -183,7 +184,7 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ISeguridadStore
                     await StageBatch(c, id, plan, start, count, ct);
                     await Execute(c, $"UPDATE {Jobs} SET PREPARADOS=:n,ESTADO='PREPARANDO' WHERE ID=:id", ct, ("id",id),("n",start+count));
                 }
-                else await Publish(c, id, plan, ct);
+                else await Publish(c, id, plan, actor, ct);
                 tx.Commit(); return true;
             }
             catch (OracleException ex) when (!consultandoPermisos && ex.Number == 54) { tx.Rollback(); /* Another worker/publication owns the lock. */ }
@@ -224,7 +225,7 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ISeguridadStore
             throw new ArgumentException($"No se pudo preparar el segmento {start/1000+1}, fila Excel {source}. Revise el tipo, precisión y restricciones de Oracle. Ningún registro de este segmento fue confirmado.",ex);
         }
     }
-    static async Task Publish(OracleConnection c,string id,PrimaPlan plan,CancellationToken ct)
+    static async Task Publish(OracleConnection c,string id,PrimaPlan plan,int actor,CancellationToken ct)
     {
         // Serializes against other imports AND external target writers during compare/insert.
         await Execute(c,"LOCK TABLE INSUDB.TAR_HEALT_PREM IN EXCLUSIVE MODE NOWAIT",ct);
@@ -259,5 +260,9 @@ public sealed class OraclePrimaImportacionStore(AppDbContext db, ISeguridadStore
         await Execute(c,$"UPDATE {Stage} SET RESULTADO='INSERTADO' WHERE IMPORT_ID=:id AND RESULTADO='PREPARADO'",ct,("id",id));
         var result=plan with{TarifasAnterioresCerradas=closed,PrimasEliminadas=plan.EliminarPrimasPrevias?(long?)deleted:null};
         await Execute(c,$"UPDATE {Jobs} SET ESTADO='COMPLETADO',INSERTADOS=:n,EXISTENTES=:e,PLAN=:plan,ERROR=NULL WHERE ID=:id",ct,("id",id),("n",inserted),("e",existing),("plan",JsonSerializer.Serialize(result)));
+        await Execute(c, """
+            INSERT INTO TIMETMP.NSB_SEG_AUDITORIA (ACTOR_USERID, EJECUTOR_BD, EVENTO, OBJETO, CLAVE_OBJETO)
+            VALUES (:actor, SYS_CONTEXT('USERENV','SESSION_USER'), 'CARGA_PRIMAS_PRODUCTO', 'TAR_HEALT_PREM', :id)
+            """, ct, ("actor", actor), ("id", id));
     }
 }

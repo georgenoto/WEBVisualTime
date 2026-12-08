@@ -21,9 +21,9 @@ public interface IReplicaBeneficiosStore
     Task<List<BeneficioOpcion>> ProductosAsync(CancellationToken ct);
     Task<List<BeneficioOpcion>> ModulosAsync(int producto, CancellationToken ct);
     Task<List<BeneficioResumen>> RecientesAsync(CancellationToken ct);
-    Task<string> CrearAsync(BeneficioPlan plan, CancellationToken ct);
-    Task EditarAsync(string id, string revision, BeneficioPlan plan, CancellationToken ct);
+    Task<string> CrearAsync(BeneficioPlan plan, int actor, CancellationToken ct);
+    Task EditarAsync(string id, string revision, BeneficioPlan plan, int actor, CancellationToken ct);
     Task<BeneficioEstado> EstadoAsync(string id, CancellationToken ct);
-    Task AccionAsync(string id, string accion, string? revision, CancellationToken ct);
+    Task AccionAsync(string id, string accion, string? revision, int actor, CancellationToken ct);
     Task<bool> ProcesarAsync(CancellationToken ct);
 }

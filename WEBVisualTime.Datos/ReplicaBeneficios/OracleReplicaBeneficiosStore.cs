@@ -19,11 +19,11 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
     {
         using var c = await Open(ct);
         using var cmd = Cmd(c, $"""
-            SELECT 1 FROM {Jobs}
+            SELECT j.CONFIRMADO_POR, e.ACTOR_USERID FROM {Jobs} j
             CROSS JOIN {Dest}
             CROSS JOIN {Snapshot}
             CROSS JOIN {Stage}
-            CROSS JOIN {EventTable}
+            CROSS JOIN {EventTable} e
             WHERE 1 = 0
             """);
         cmd.CommandTimeout = 10;
@@ -32,7 +32,7 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
             using var reader = await cmd.ExecuteReaderAsync(ct);
             return true;
         }
-        catch (OracleException ex) when (ex.Number is 942 or 1031)
+        catch (OracleException ex) when (ex.Number is 904 or 942 or 1031)
         {
             return false;
         }
@@ -44,7 +44,14 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
         {
             // Only bind parameters used by this statement (ODP.NET rejects extras).
             if (!System.Text.RegularExpressions.Regex.IsMatch(sql, ":" + name + @"\b")) continue;
-            var p = cmd.Parameters.Add(name, value switch { int or long => OracleDbType.Int64, DateTime => OracleDbType.Date, string s when s.Length > 3500 => OracleDbType.Clob, _ => OracleDbType.Varchar2 });
+            var p = cmd.Parameters.Add(name, value switch
+            {
+                int or long => OracleDbType.Int64,
+                null when name == "actor" => OracleDbType.Int32,
+                DateTime => OracleDbType.Date,
+                string s when s.Length > 3500 => OracleDbType.Clob,
+                _ => OracleDbType.Varchar2
+            });
             p.Value = value ?? DBNull.Value;
         }
         return cmd;
@@ -53,9 +60,9 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
     { using var cmd = Cmd(c, sql, a); return await cmd.ExecuteNonQueryAsync(ct); }
     static async Task<long> Number(OracleConnection c, string sql, CancellationToken ct, params (string, object?)[] a)
     { using var cmd = Cmd(c, sql, a); return Convert.ToInt64(await cmd.ExecuteScalarAsync(ct)); }
-    static Task<int> Event(OracleConnection c, string id, string action, string detail, CancellationToken ct) =>
-        Exec(c, $"INSERT INTO {EventTable}(EVENTO_ID,ID,FECHA,ACCION,DETALLE) VALUES(:eventId,:id,SYSDATE,:action,:detail)", ct,
-            ("eventId", Guid.NewGuid().ToString("N")), ("id", id), ("action", action), ("detail", detail));
+    static Task<int> Event(OracleConnection c, string id, string action, string detail, int? actor, CancellationToken ct) =>
+        Exec(c, $"INSERT INTO {EventTable}(EVENTO_ID,ID,FECHA,ACCION,DETALLE,ACTOR_USERID) VALUES(:eventId,:id,SYSDATE,:action,:detail,:actor)", ct,
+            ("eventId", Guid.NewGuid().ToString("N")), ("id", id), ("action", action), ("detail", detail), ("actor", actor));
     static void CheckId(string id) { if (!Guid.TryParseExact(id, "N", out _)) throw new ArgumentException("Identificador inválido."); }
     static (string, object?)[] Args(string id, BeneficioPlan p) => [("id", id), ("ramo", p.Ramo), ("producto", p.Producto), ("base", p.Base), ("usuario", p.Usuario)];
     async Task<List<BeneficioOpcion>> Options(string sql, CancellationToken ct, params (string, object?)[] a)
@@ -97,10 +104,11 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
         if (Columns.Split(',').Any(col => !types.TryGetValue(col, out var t) || t is not ("NUMBER" or "DATE" or "VARCHAR2" or "CHAR" or "NVARCHAR2" or "NCHAR")))
             throw new ArgumentException("Columnas de beneficios incompatibles con la réplica. Revise tipos Oracle y posibles LOB con el DBA.");
     }
-    public Task<string> CrearAsync(BeneficioPlan plan, CancellationToken ct) => GuardarRevision(plan, null, null, ct);
-    public async Task EditarAsync(string id, string revision, BeneficioPlan plan, CancellationToken ct)
-    { CheckId(id); await GuardarRevision(plan, id, revision, ct); }
-    async Task<string> GuardarRevision(BeneficioPlan plan, string? existingId, string? revision, CancellationToken ct)
+    public Task<string> CrearAsync(BeneficioPlan plan, int actor, CancellationToken ct) =>
+        GuardarRevision(plan, null, null, actor, ct);
+    public async Task EditarAsync(string id, string revision, BeneficioPlan plan, int actor, CancellationToken ct)
+    { CheckId(id); await GuardarRevision(plan, id, revision, actor, ct); }
+    async Task<string> GuardarRevision(BeneficioPlan plan, string? existingId, string? revision, int actor, CancellationToken ct)
     {
         plan.Validar(); plan = plan with { Destinos = plan.Destinos.Order().ToArray() };
         using var c = await Open(ct); using var tx = c.BeginTransaction(); await Validate(c, plan, ct);
@@ -129,7 +137,7 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
         if (n == 0) throw new ArgumentException("El módulo base no tiene beneficios para copiar.");
         await Exec(c, $"INSERT INTO {Snapshot}(ID,TIPO,ITEM_NO,{Columns}) SELECT :id,'ANTES',ROW_NUMBER() OVER(ORDER BY NMODULEC,DEFFECDATE,NCOVER,NIDMEDBENEF),{Columns} FROM {Target} WHERE NBRANCH=:ramo AND NPRODUCT=:producto AND NMODULEC IN (SELECT NMODULEC FROM {Dest} WHERE ID=:id)", ct, a);
         await Exec(c, $"UPDATE {Jobs} SET BASE_FILAS=:n,TOTAL=:total WHERE ID=:id", ct, ("id", id), ("n", n), ("total", checked((long)n * plan.Destinos.Length)));
-        await Event(c, id, "REVISADO", $"Base: {n}; destinos: {plan.Destinos.Length}. Reglas v1: copia íntegra, reemplazo de selección.", ct);
+        await Event(c, id, "REVISADO", $"Base: {n}; destinos: {plan.Destinos.Length}. Reglas v1: copia íntegra, reemplazo de selección.", actor, ct);
         tx.Commit(); return id;
     }
     public async Task<BeneficioEstado> EstadoAsync(string id, CancellationToken ct)
@@ -145,7 +153,7 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
         using var d = Cmd(c, $"SELECT NMODULEC,ANTERIORES FROM {Dest} WHERE ID=:id ORDER BY NMODULEC", ("id", id)); using var dr = await d.ExecuteReaderAsync(ct);
         while (await dr.ReadAsync(ct)) state.Destinos.Add(new(Convert.ToInt32(dr.GetValue(0)), Convert.ToInt64(dr.GetValue(1)))); return state;
     }
-    public async Task AccionAsync(string id, string accion, string? revision, CancellationToken ct)
+    public async Task AccionAsync(string id, string accion, string? revision, int actor, CancellationToken ct)
     {
         CheckId(id); using var c = await Open(ct); using var tx = c.BeginTransaction();
         using var cmd = Cmd(c, $"SELECT ESTADO,REVISION FROM {Jobs} WHERE ID=:id FOR UPDATE NOWAIT", ("id", id));
@@ -159,8 +167,11 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
             "reintentarRestauracion" when state == "ERROR_RESTAURAR" => "RESTAURAR",
             _ => throw new ArgumentException("La acción no corresponde al estado actual o cambió la revisión. Recargue la operación.")
         };
-        await Exec(c, $"UPDATE {Jobs} SET ESTADO=:s,ERROR=NULL WHERE ID=:id", ct, ("id", id), ("s", next));
-        await Event(c, id, accion, $"{state} → {next}", ct); tx.Commit();
+        var confirmar = next is "EN_COLA" or "RESTAURAR" ? ",CONFIRMADO_POR=:actor" : "";
+        await Exec(c, $"UPDATE {Jobs} SET ESTADO=:s,ERROR=NULL{confirmar} WHERE ID=:id", ct,
+            ("id", id), ("s", next), ("actor", actor));
+        await Event(c, id, accion, $"{state} → {next}", actor, ct);
+        tx.Commit();
     }
     static async Task Equal(OracleConnection c, string left, string right, CancellationToken ct, (string, object?)[] a)
     {
@@ -171,7 +182,7 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
             await Number(c, Difference(left, right), ct, a) != 0 || await Number(c, Difference(right, left), ct, a) != 0)
             throw new ArgumentException("La configuración cambió o el contenido no coincide. No se modificaron los destinos; cree una nueva revisión si hubo cambios externos.");
     }
-    static async Task Publish(OracleConnection c, BeneficioEstado s, bool restore, CancellationToken ct)
+    static async Task Publish(OracleConnection c, BeneficioEstado s, bool restore, int? actor, CancellationToken ct)
     {
         var a = Args(s.Id, s.Plan); await Validate(c, s.Plan, ct);
         await Exec(c, $"LOCK TABLE {Target} IN SHARE ROW EXCLUSIVE MODE NOWAIT", ct);
@@ -187,7 +198,7 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
         await Exec(c, Insert(restore ? Snapshot : Stage, restore ? "AND TIPO='ANTES'" : ""), ct, a);
         await Equal(c, Selected, restore ? before : staged, ct, a);
         await Exec(c, $"UPDATE {Jobs} SET ESTADO=:state,ELIMINADOS=:n,ERROR=NULL WHERE ID=:id", ct, [..a, ("state", restore ? "RESTAURADO" : "COMPLETADO"), ("n", restore ? s.Eliminados : deleted)]);
-        await Event(c, s.Id, restore ? "RESTAURADO" : "COMPLETADO", $"Transacción completa. Filas eliminadas en esta operación: {deleted}.", ct);
+        await Event(c, s.Id, restore ? "RESTAURADO" : "COMPLETADO", $"Transacción completa. Filas eliminadas en esta operación: {deleted}.", actor, ct);
     }
     public async Task<bool> ProcesarAsync(CancellationToken ct)
     {
@@ -196,21 +207,30 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
         using (var r = await cmd.ExecuteReaderAsync(ct)) while (await r.ReadAsync(ct)) ids.Add(r.GetString(0));
         foreach (var id in ids)
         {
+            string? estadoBloqueado = null;
+            int? actor = null;
             var restore = false; var phase = "Consulta de avance"; using var tx = c.BeginTransaction();
             try
             {
-                using (var cmd = Cmd(c, $"SELECT ESTADO FROM {Jobs} WHERE ID=:id AND ESTADO IN ('EN_COLA','PREPARANDO','RESTAURAR') FOR UPDATE NOWAIT", ("id", id)))
-                { var value = await cmd.ExecuteScalarAsync(ct); if (value is null) { tx.Rollback(); continue; } restore = value.ToString() == "RESTAURAR"; }
+                using (var cmd = Cmd(c, $"SELECT ESTADO,CONFIRMADO_POR FROM {Jobs} WHERE ID=:id AND ESTADO IN ('EN_COLA','PREPARANDO','RESTAURAR') FOR UPDATE NOWAIT", ("id", id)))
+                using (var reader = await cmd.ExecuteReaderAsync(ct))
+                {
+                    if (!await reader.ReadAsync(ct))
+                        continue;
+                    estadoBloqueado = reader.GetString(0);
+                    restore = estadoBloqueado == "RESTAURAR";
+                    actor = reader.IsDBNull(1) ? null : reader.GetInt32(1);
+                }
                 var s = await EstadoAsync(id, ct); var a = Args(id, s.Plan);
                 phase = restore ? "Restauración" : s.Preparados == s.Total ? "Publicación final" : $"Segmento {s.Preparados / 1000 + 1}, desde item {s.Preparados + 1}";
-                if (restore || s.Preparados == s.Total) await Publish(c, s, restore, ct);
+                if (restore || s.Preparados == s.Total) await Publish(c, s, restore, actor, ct);
                 else
                 {
                     var end = Math.Min(s.Total, s.Preparados + 1000);
                     var inserted = await Exec(c, Prepare, ct, [..a, ("startNo", s.Preparados), ("endNo", end)]);
                     if (inserted != end - s.Preparados) throw new ArgumentException("Cantidad inesperada al preparar el segmento.");
                     await Exec(c, $"UPDATE {Jobs} SET PREPARADOS=:n,ESTADO='PREPARANDO' WHERE ID=:id", ct, ("id", id), ("n", end));
-                    await Event(c, id, "SEGMENTO", $"Segmento {s.Preparados / 1000 + 1}: items {s.Preparados + 1}–{end}; {inserted} filas.", ct);
+                    await Event(c, id, "SEGMENTO", $"Segmento {s.Preparados / 1000 + 1}: items {s.Preparados + 1}–{end}; {inserted} filas.", actor, ct);
                 }
                 tx.Commit(); return true;
             }
@@ -220,14 +240,19 @@ public sealed class OracleReplicaBeneficiosStore(IConfiguration configuration, I
             {
                 logger.LogError(ex, "Réplica beneficios {Id}", id);
                 try { tx.Rollback(); } catch { /* Connection may have died during commit. Reconcile on a new connection. */ }
+                if (estadoBloqueado is null)
+                    throw;
                 using var recovery = await Open(ct);
                 var reason = ex is ArgumentException ? ex.Message : ex is OracleException oe ? $"Error Oracle ORA-{oe.Number:D5}. Consulte soporte con el identificador de operación." : "Error de ejecución. Consulte soporte con el identificador de operación.";
                 var message = phase + ": " + reason;
                 // Conditional UPDATE also waits for an unresolved server transaction; never overwrite a committed result.
                 using var recoveryTx = recovery.BeginTransaction();
-                var changed = await Exec(recovery, $"UPDATE {Jobs} SET ESTADO=:s,ERROR=:error WHERE ID=:id AND ESTADO IN ('EN_COLA','PREPARANDO','RESTAURAR')", ct,
-                    ("id", id), ("s", restore ? "ERROR_RESTAURAR" : "ERROR"), ("error", message));
-                if (changed == 1) await Event(recovery, id, "ERROR", message, ct);
+                var changed = await Exec(recovery, $"""
+                    UPDATE {Jobs} SET ESTADO=:s,ERROR=:error WHERE ID=:id AND ESTADO=:anterior
+                    AND (CONFIRMADO_POR=:actor OR (CONFIRMADO_POR IS NULL AND :actor IS NULL))
+                    """, ct, ("id", id), ("s", restore ? "ERROR_RESTAURAR" : "ERROR"),
+                    ("error", message), ("anterior", estadoBloqueado), ("actor", actor));
+                if (changed == 1) await Event(recovery, id, "ERROR", message, actor, ct);
                 recoveryTx.Commit(); return true;
             }
         }

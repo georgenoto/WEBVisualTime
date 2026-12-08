@@ -36,13 +36,15 @@ public sealed class CargarPrimasController(IPrimaImportacionStore store, PrimaEx
     [SeguridadPermiso(SeguridadMvc.CargarPrimas, SeguridadMvc.Preparar)]
     public async Task<IActionResult> Importar(IFormFile? archivo,CancellationToken ct)
     {
+        if (SeguridadMvc.UsuarioId(User) is not int autor)
+            return Forbid();
         try
         {
             if(archivo is null || archivo.Length>PrimaExcelReader.MaxBytes) throw new ArgumentException("Seleccione un Excel de hasta 20 MB.");
             using var ms=new MemoryStream(); await archivo.CopyToAsync(ms,ct);
             var original=ms.ToArray();var documento=reader.Leer(original,archivo.FileName);
             await RegistrarUsoAsync("IMPORTAR", ct);
-            var id=await store.CrearAsync(documento,original,ct);
+            var id=await store.CrearAsync(documento,original,autor,ct);
             return RedirectToAction(nameof(Seleccionar),new{id});
         }
         catch(Exception ex) when(ex is not OperationCanceledException) { Error(ex); return RedirectToAction(nameof(Index)); }

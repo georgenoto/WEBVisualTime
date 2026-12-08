@@ -55,6 +55,15 @@ async Task<string> Post(string action,string token,params(string Name,string Val
 }
 var html=await Get("/CargarPrimas");Check(html.Contains("Cargar Primas Por Producto")&&html.Contains("/CargarPrimas")&&!html.Contains("Replicar Tabla de Beneficios"),"Only granted options appear");
 Check(!string.IsNullOrEmpty(Token(html)),"Antiforgery generated");
+using (var archivo = new MultipartFormDataContent())
+{
+    archivo.Add(new StringContent(Token(html)), "__RequestVerificationToken");
+    archivo.Add(new StringContent("999"), "autor");
+    archivo.Add(new ByteArrayContent(ExcelPrimasDePrueba.Book()), "archivo", "muestra.xlsx");
+    using var importacion = await http.PostAsync("/CargarPrimas/Importar", archivo);
+    Check(importacion.IsSuccessStatusCode && store.Autor == 123,
+        "the import author is the FrontOffice USERID rather than the submitted value or Oracle code");
+}
 var denied=await http.PostAsync("/CargarPrimas/Ejecutar",new FormUrlEncodedContent(new Dictionary<string,string>{{"id",FakeStore.Id}}));Check(denied.StatusCode==HttpStatusCode.BadRequest,"Mutation without antiforgery denied");
 html=await Get("/CargarPrimas/Seleccionar/"+FakeStore.Id);Check(html.Contains("Seleccionar roles")&&html.Contains("Seleccionar regionales")&&!html.Contains("name=\"usuario\""),"Selection uses the authenticated user");
 Check(html.Contains("4. Eliminar primas actuales del producto")&&html.Contains("Todas las regionales")&&html.Contains("name=\"regionalesEliminar\""),"Optional purge step rendered after regionales");
@@ -122,7 +131,9 @@ public sealed class FakeStore:IPrimaImportacionStore
  public string State="BORRADOR";public PrimaPlan? Plan;
  public int? ConfirmadoPor { get; private set; }
  public PrimaDocumento Doc=new("test.xlsx",new string('A',64),Enumerable.Range(0,60).Select(i=>new PrimaFila(i+3,"<script>source</script>",5,1,new(2025,1,1),10,5,2,2,1,2,0,1,i,i,100.1234m,200.4321m,1,1)).ToList());
- public Task<string> CrearAsync(PrimaDocumento d,byte[] b,CancellationToken ct)=>Task.FromResult(Id);
+ public int? Autor { get; private set; }
+ public Task<string> CrearAsync(PrimaDocumento d,byte[] b,int autor,CancellationToken ct)
+ { Autor=autor; return Task.FromResult(Id); }
  public Task<PrimaDocumento> DocumentoAsync(string id,CancellationToken ct)=>Task.FromResult(Doc);
  public Task<PrimaPlan?> PlanAsync(string id,CancellationToken ct)=>Task.FromResult(Plan);
  public Task<PrimaEstado> EstadoAsync(string id,CancellationToken ct)=>Task.FromResult(new PrimaEstado(Id,Doc.Archivo,State,Plan?.Total??0,0,0,0,null,DateTime.Today));

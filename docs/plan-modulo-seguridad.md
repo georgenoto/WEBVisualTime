@@ -77,6 +77,10 @@ En **Auditoría → Uso de módulos** se muestran las últimas 50 entradas de Ca
 
 La cuenta de conexión de Seguridad usa el permiso `INSERT` existente sobre `TIMETMP.NSB_SEG_AUDITORIA`. Las acciones auditadas requieren que la escritura de bitácora se confirme antes de continuar.
 
+Primas guarda el `USERID` de quien importa (`AUTOR`) y quien confirma o reanuda (`CONFIRMADO_POR`) en `NSB_TEMP_PRIMA_IMPORT`. La publicación registra su identificador y confirmador en `NSB_SEG_AUDITORIA` con el evento `CARGA_PRIMAS_PRODUCTO`. La réplica de beneficios guarda `ACTOR_USERID` en `NSB_TEMP_BEN_EVENTO` y conserva el confirmador en `NSB_TEMP_BEN_REPLICA` para atribuir los eventos del trabajador. Condiciones Particulares guarda el autor y confirmador en su tabla de lotes y el confirmador en su comprobante de publicación.
+
+Para actualizar las tablas existentes de Primas y Beneficios, aplicar [la migración del usuario de auditoría](../scripts/oracle-auditoria-actor-procesos.sql) antes del despliegue. Los registros históricos cuyo responsable se desconoce conservan `NULL`. La cuenta Oracle de publicación de Primas necesita el permiso de inserción sobre `TIMETMP.NSB_SEG_AUDITORIA` para guardar el comprobante.
+
 ## Actualización de un ambiente existente
 
 1. Confirmar en el ambiente que haya una cuenta con `SEGURIDAD:VER` y `SEGURIDAD:ADMINISTRAR`. Desde **Seguridad**, revisar y asignar por rol los permisos de `CARGAR_PRIMAS`, `VER_PRIMAS` y los catálogos que usa cada equipo. Revisar también los enlaces activos del menú. Las cuentas que usaban el acceso anterior por defecto requieren concesiones explícitas.
