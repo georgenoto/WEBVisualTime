@@ -15,6 +15,7 @@ public static class SeguridadMvc
     public const string Seguridad = "SEGURIDAD";
     public const string CargarPrimas = "CARGAR_PRIMAS";
     public const string VerPrimas = "VER_PRIMAS";
+    public const string VerDeducibles = "VER_DEDUCIBLES";
     public const string VerBeneficios = "VER_BENEFICIOS";
     public const string ReplicarBeneficios = "REPLICAR_BENEFICIOS";
     public const string CargaCondiciones = "CARGA_CONDICIONES";
@@ -37,6 +38,7 @@ public static class SeguridadMvc
         [Seguridad] = "Seguridad",
         [CargarPrimas] = "CargarPrimas",
         [VerPrimas] = "ConsultarPrimas",
+        [VerDeducibles] = "ConsultarDeducibles",
         [VerBeneficios] = "ConsultarBeneficios",
         [ReplicarBeneficios] = "ReplicarBeneficios",
         [CargaCondiciones] = "CargaCondiciones"
@@ -59,7 +61,7 @@ public static class SeguridadMvc
     {
         Seguridad => [Ver, Administrar],
         CargarPrimas => [Ver, Preparar, Ejecutar, Reporte, EliminarPrimas],
-        VerPrimas or VerBeneficios or TablasInsudb => [Ver],
+        VerPrimas or VerBeneficios or VerDeducibles or TablasInsudb => [Ver],
         ReplicarBeneficios or CargaCondiciones => [Ver, Preparar, Ejecutar, Reporte],
         _ when EsCatalogo(vista) => AccionesCatalogo,
         _ => []

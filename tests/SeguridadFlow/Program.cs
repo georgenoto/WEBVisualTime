@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using WEBVisualTime.Entidades.ConsultaBeneficios;
+using WEBVisualTime.Entidades.ConsultaDeducibles;
 using WEBVisualTime.Entidades.CondicionesParticulares;
 using WEBVisualTime.Entidades.Seguridad;
 using WEBVisualTime.Servicios.CondicionesParticulares;
@@ -42,6 +43,8 @@ builder.Services.AddSingleton<ISeguridadStore>(store);
 builder.Services.AddSingleton<CondicionesExcelReader>();
 var lotes = new LotesCondicionesDePrueba();
 builder.Services.AddSingleton<ICargaCondicionesStore>(lotes);
+var deducibles = new DeduciblesDePrueba();
+builder.Services.AddSingleton<IConsultaDeduciblesStore>(deducibles);
 var beneficios = new BeneficiosDePrueba();
 builder.Services.AddSingleton<IConsultaBeneficiosStore>(beneficios);
 builder.Services.AddSingleton<IFrontOfficeAuthentication, FakeFrontOffice>();
@@ -95,7 +98,27 @@ Check(consultaBeneficios.Contains("Configuración del beneficio 81") &&
     "benefits query renders detail and preserves filters in paging");
 Check((await http.PostAsync("/ConsultarBeneficios/Index", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.MethodNotAllowed,
     "benefits query only accepts GET");
+Check((await http.GetAsync("/ConsultarDeducibles")).StatusCode == HttpStatusCode.Forbidden,
+    "benefits permission does not grant access to deductibles");
 store.Permisos.Remove(verBeneficios);
+var verDeducibles = new PermisoSeguridad(SeguridadMvc.VerDeducibles, SeguridadMvc.Ver);
+store.Permisos.Add(verDeducibles);
+Check(Sidebar(await http.GetStringAsync("/Seguridad")).Contains("Ver Tabla Deducible"), "deductibles menu");
+Check((await http.GetStringAsync("/ConsultarDeducibles")).Contains("Seleccione un producto") &&
+    deducibles.Filtro is null, "no search before selecting a product");
+var tabla = WebUtility.HtmlDecode(await http.GetStringAsync(
+    "/ConsultarDeducibles?Producto=1&Modulo=60&TipoDefinicion=302&TipoAtributo=2&Pagina=2&Tamano=20"));
+Check(deducibles.Filtro == new FiltroDeducibles(1, 60, 302, 2) && tabla.Contains("Página 2 de 3") &&
+    tabla.Contains("TipoDefinicion=302") && tabla.Contains("TipoAtributo=2") && tabla.Contains("70000") &&
+    tabla.Contains("01/01/2024 10:15:00") && tabla.Contains("Ver ficha"), "filters, pagination and detail");
+Check(new[] { "70000", "NO", "SI", "0" }.All(valor => tabla.Contains($"<td class=\"fw-semibold text-break\">{valor}</td>")) &&
+    tabla.Contains("2 — Importe") && tabla.Contains("<dt>Es requerido</dt><dd>1</dd>") &&
+    tabla.Contains("<dt>Es editable</dt><dd>2</dd>"), "only deductibles values 1 and 2 are translated");
+Check((await http.GetStringAsync("/ConsultarDeducibles?Producto=1&Modulo=99")).Contains("Revise el producto"),
+    "invalid module");
+Check((await http.PostAsync("/ConsultarDeducibles/Index", new FormUrlEncodedContent([]))).StatusCode == HttpStatusCode.MethodNotAllowed,
+    "read-only deductibles");
+store.Permisos.Remove(verDeducibles);
 Check(!sinPermisos.Contains("Condiciones desde Oracle") &&
     (await http.GetAsync("/CargaCondiciones")).StatusCode == HttpStatusCode.Forbidden, "conditions require VER");
 var verCondiciones = new PermisoSeguridad(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ver);
@@ -310,9 +333,27 @@ sealed class SoloSeguridad : IApplicationFeatureProvider<ControllerFeature>
     {
         foreach (var controller in feature.Controllers.Where(t => t.AsType() != typeof(SeguridadController) &&
             t.AsType() != typeof(CargaCondicionesController) &&
+            t.AsType() != typeof(ConsultarDeduciblesController) &&
             t.AsType() != typeof(ConsultarBeneficiosController) &&
             t.AsType() != typeof(WEBVisualTime.Web.Insudb.Controllers.ACTIONSController)).ToArray())
             feature.Controllers.Remove(controller);
+    }
+}
+
+sealed class DeduciblesDePrueba : IConsultaDeduciblesStore
+{
+    public FiltroDeducibles? Filtro { get; private set; }
+    public Task<CatalogosDeducibles> CatalogosAsync(int? producto, CancellationToken ct) =>
+        Task.FromResult(new CatalogosDeducibles([new(1, "Producto de prueba")],
+            [new(60, null)], [new(302, "Deducible")], [new(2, "Importe")]));
+
+    public Task<PaginaDeducibles> ConsultarAsync(FiltroDeducibles filtro, int pagina, int tamano, CancellationToken ct)
+    {
+        Filtro = filtro;
+        var fila = new FilaDeducible(5, new(1, "Producto de prueba"), new(60, null), 0, new(302, "Deducible"), "70000",
+                new(2, "Importe"), new DateTime(2024, 1, 1, 10, 15, 0), null, null, 1, "1", "2");
+        return Task.FromResult(new PaginaDeducibles(
+            [fila, fila with { Valor = "2" }, fila with { Valor = "1" }, fila with { Valor = "0" }], 42));
     }
 }
 
@@ -409,6 +450,7 @@ sealed class FakeSeguridadStore : ISeguridadStore
         new("GRUPO", null, null, "Grupo piloto", null, 10, true),
         new("VER_PRIMAS", "GRUPO", "VER_PRIMAS", "Primas desde Oracle", null, 10, true),
         new("REPLICAR", "GRUPO", "REPLICAR_BENEFICIOS", "Réplica desde Oracle", null, 20, true),
+        new("VER_DEDUCIBLES", "GRUPO", "VER_DEDUCIBLES", "Ver Tabla Deducible", null, 50, true),
         new("VER_BENEFICIOS", "GRUPO", "VER_BENEFICIOS", "Beneficios desde Oracle", null, 40, true),
         new("CONDICIONES", "GRUPO", "CARGA_CONDICIONES", "Condiciones desde Oracle", null, 30, true)
     ];

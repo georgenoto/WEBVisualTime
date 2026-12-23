@@ -28,6 +28,7 @@ builder.Services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
 builder.Services.AddVisualTimeServices();
 builder.Services.AddScoped<WEBVisualTime.Entidades.ImportacionPrimas.IPrimaImportacionStore, WEBVisualTime.Datos.ImportacionPrimas.OraclePrimaImportacionStore>();
 builder.Services.AddScoped<WEBVisualTime.Entidades.ConsultaPrimas.IConsultaPrimasStore, WEBVisualTime.Datos.ConsultaPrimas.OracleConsultaPrimasStore>();
+builder.Services.AddScoped<WEBVisualTime.Entidades.ConsultaDeducibles.IConsultaDeduciblesStore, WEBVisualTime.Datos.ConsultaDeducibles.OracleConsultaDeduciblesStore>();
 builder.Services.AddScoped<WEBVisualTime.Entidades.ConsultaBeneficios.IConsultaBeneficiosStore, WEBVisualTime.Datos.ConsultaBeneficios.OracleConsultaBeneficiosStore>();
 builder.Services.AddSingleton<WEBVisualTime.Servicios.ImportacionPrimas.PrimaExcelReader>();
 builder.Services.AddHostedService<WEBVisualTime.Web.Infrastructure.PrimaImportacionWorker>();

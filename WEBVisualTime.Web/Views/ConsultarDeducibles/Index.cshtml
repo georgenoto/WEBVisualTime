@@ -1,0 +1,117 @@
+@using WEBVisualTime.Entidades.ConsultaDeducibles
+@using Microsoft.AspNetCore.Mvc.Rendering
+@model WEBVisualTime.Web.Models.ConsultaDeduciblesViewModel
+@{
+    ViewData["Title"] = "Ver Tabla Deducible";
+    var f = Model.Busqueda;
+    var c = Model.Catalogos;
+    IEnumerable<SelectListItem> Opciones(IReadOnlyList<OpcionDeducible>? opciones, int? codigo) =>
+        (opciones ?? []).Select(x => new SelectListItem(x.Etiqueta, x.Codigo.ToString(), x.Codigo == codigo));
+    string? UrlPagina(int pagina) => Url.Action("Index", new
+    {
+        f.Producto, f.Modulo, f.TipoDefinicion, f.TipoAtributo, f.Tamano, Pagina = pagina
+    });
+    string Fecha(DateTime? valor) => valor?.ToString("dd/MM/yyyy HH:mm:ss") ?? "—";
+}
+<h1 class="mb-3">@ViewData["Title"]</h1>
+@if (Model.Error is not null)
+{
+    <div class="alert alert-danger" role="alert">@Model.Error</div>
+}
+<form asp-action="Index" method="get" id="filtros-deducibles" class="card card-body mb-3">
+    <div class="row g-3">
+        <div class="col-md-6 col-xl-3">
+            <label for="Producto" class="form-label">Producto</label>
+            @Html.DropDownList("Producto", Opciones(c?.Productos, f.Producto), "Seleccione un producto", new { @class = "form-select" })
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <label for="Modulo" class="form-label">Módulo</label>
+            @Html.DropDownList("Modulo", Opciones(c?.Modulos, f.Modulo), "Todos", new { @class = "form-select" })
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <label for="TipoDefinicion" class="form-label">Tipo de definición</label>
+            @Html.DropDownList("TipoDefinicion", Opciones(c?.Definiciones, f.TipoDefinicion), "Todos", new { @class = "form-select" })
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <label for="TipoAtributo" class="form-label">Tipo de atributo</label>
+            @Html.DropDownList("TipoAtributo", Opciones(c?.Atributos, f.TipoAtributo), "Todos", new { @class = "form-select" })
+        </div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+        <button type="submit" class="btn btn-primary">Aplicar filtros</button>
+        <a asp-action="Index" class="btn btn-outline-secondary">Limpiar</a>
+        <label for="Tamano" class="ms-md-auto">Filas por página</label>
+        <select id="Tamano" name="Tamano" class="form-select w-auto">
+            @foreach (var n in new[] { 20, 50, 100 })
+            {
+                <option value="@n" selected="@(f.Tamano == n)">@n</option>
+            }
+        </select>
+    </div>
+</form>
+@if (Model.Resultado is { Total: > 0 } resultado)
+{
+    <section class="card mb-4" aria-labelledby="resultados-deducibles">
+        <h2 id="resultados-deducibles" class="card-header h5 mb-0">Deducibles encontrados (@resultado.Total.ToString("N0"))</h2>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th scope="col">Módulo</th><th scope="col">Cobertura</th>
+                        <th scope="col">Tipo de definición</th><th scope="col">Valor</th>
+                        <th scope="col">Tipo de atributo</th><th scope="col">Fecha de efecto</th>
+                        <th scope="col">Fecha de anulación</th><th scope="col">Detalle</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @for (var i = 0; i < resultado.Filas.Count; i++)
+                {
+                    var fila = resultado.Filas[i];
+                    var id = $"deducible-{i}";
+                    <tr>
+                        <td>@(fila.Modulo?.Etiqueta ?? "—")</td><td>@(fila.Cobertura?.ToString() ?? "—")</td>
+                        <td>@fila.Definicion.Etiqueta</td><td class="fw-semibold text-break">@(fila.Valor switch { "2" => "NO", "1" => "SI", _ => fila.Valor ?? "—" })</td>
+                        <td>@fila.Atributo.Etiqueta</td>
+                        <td>@(fila.Efecto?.ToString("dd/MM/yyyy") ?? "—")</td>
+                        <td>@(fila.Anulacion?.ToString("dd/MM/yyyy") ?? "—")</td>
+                        <td><button type="button" class="btn btn-sm btn-outline-primary text-nowrap"
+                            aria-controls="@id" aria-expanded="false" data-deducible-detalle="@id">Ver ficha</button></td>
+                    </tr>
+                    <tr hidden id="@id">
+                        <td colspan="8" class="p-3">
+                            <dl class="row g-3 mb-0">
+                                <div class="col-md-4"><dt>Ramo</dt><dd>@fila.Ramo</dd></div>
+                                <div class="col-md-4"><dt>Producto</dt><dd>@fila.Producto.Etiqueta</dd></div>
+                                <div class="col-md-4"><dt>Código de usuario</dt><dd>@(fila.Usuario?.ToString() ?? "—")</dd></div>
+                                <div class="col-md-4"><dt>Fecha de efecto</dt><dd>@Fecha(fila.Efecto)</dd></div>
+                                <div class="col-md-4"><dt>Fecha de anulación</dt><dd>@Fecha(fila.Anulacion)</dd></div>
+                                <div class="col-md-4"><dt>Fecha de actualización</dt><dd>@Fecha(fila.Actualizacion)</dd></div>
+                                <div class="col-md-4"><dt>Es requerido</dt><dd>@(fila.Requerido ?? "—")</dd></div>
+                                <div class="col-md-4"><dt>Es editable</dt><dd>@(fila.Editable ?? "—")</dd></div>
+                            </dl>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <nav aria-label="Paginación de deducibles" class="card-footer d-flex flex-wrap gap-3 align-items-center">
+            @if (f.Pagina > 1)
+            {
+                <a class="btn btn-sm btn-outline-secondary" href="@UrlPagina(f.Pagina - 1)">Anterior</a>
+            }
+            <span>Página @f.Pagina de @Model.TotalPaginas</span>
+            @if (f.Pagina < Model.TotalPaginas)
+            {
+                <a class="btn btn-sm btn-outline-secondary" href="@UrlPagina(f.Pagina + 1)">Siguiente</a>
+            }
+        </nav>
+    </section>
+}
+else if (Model.Error is null)
+{
+    <p class="alert alert-info">@(Model.Resultado is null ? "Seleccione un producto para consultar sus deducibles." : "No se encontraron deducibles con los filtros aplicados.")</p>
+}
+@section Scripts {
+    <script src="~/js/consulta-deducibles.js" asp-append-version="true"></script>
+}

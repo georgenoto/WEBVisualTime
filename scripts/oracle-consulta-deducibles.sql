@@ -1,0 +1,45 @@
+-- Ejecutar en una sesion dedicada de TIMETMP tras instalar Seguridad.
+-- Asignar VER_DEDUCIBLES / VER a los roles autorizados desde Seguridad.
+-- Conserva personalizaciones y no reactiva elementos deshabilitados.
+WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
+SET DEFINE OFF
+
+DECLARE
+    v_vista RAW(16);
+    v_accion RAW(16);
+    v_padre RAW(16);
+    v_orden NUMBER;
+BEGIN
+    SELECT ID INTO v_accion FROM TIMETMP.NSB_SEG_ACCION WHERE CODIGO = 'VER';
+
+    INSERT INTO TIMETMP.NSB_SEG_VISTA (CODIGO, NOMBRE)
+    SELECT 'VER_DEDUCIBLES', 'Ver Tabla Deducible' FROM DUAL
+    WHERE NOT EXISTS (SELECT 1 FROM TIMETMP.NSB_SEG_VISTA WHERE CODIGO = 'VER_DEDUCIBLES');
+
+    SELECT ID INTO v_vista FROM TIMETMP.NSB_SEG_VISTA WHERE CODIGO = 'VER_DEDUCIBLES';
+
+    INSERT INTO TIMETMP.NSB_SEG_VISTA_ACCION (VISTA_ID, ACCION_ID)
+    SELECT v_vista, v_accion FROM DUAL
+    WHERE NOT EXISTS (SELECT 1 FROM TIMETMP.NSB_SEG_VISTA_ACCION
+                      WHERE VISTA_ID = v_vista AND ACCION_ID = v_accion);
+
+    BEGIN
+        SELECT PADRE_ID, ORDEN INTO v_padre, v_orden FROM (
+            SELECT m.PADRE_ID, m.ORDEN
+            FROM TIMETMP.NSB_SEG_MENU_ITEM m
+            JOIN TIMETMP.NSB_SEG_VISTA v ON v.ID = m.VISTA_ID
+            WHERE v.CODIGO IN ('VER_BENEFICIOS', 'VER_PRIMAS') AND m.ACTIVO = 1
+            ORDER BY CASE v.CODIGO WHEN 'VER_BENEFICIOS' THEN 1 ELSE 2 END, m.ORDEN
+        ) WHERE ROWNUM = 1;
+    EXCEPTION
+        WHEN NO_DATA_FOUND THEN
+            v_padre := NULL;
+            v_orden := 40;
+    END;
+
+    INSERT INTO TIMETMP.NSB_SEG_MENU_ITEM (CODIGO, PADRE_ID, VISTA_ID, TITULO, ORDEN)
+    SELECT 'MENU_VER_DEDUCIBLES', v_padre, v_vista, 'Ver Tabla Deducible', LEAST(v_orden + 1, 99999)
+    FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM TIMETMP.NSB_SEG_MENU_ITEM WHERE VISTA_ID = v_vista);
+END;
+/
+COMMIT;
