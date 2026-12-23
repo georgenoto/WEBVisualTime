@@ -14,10 +14,14 @@ public sealed partial class OracleCargaCondicionesStore(AppDbContext db, ISeguri
     private const string Clave = "NBRANCH = 5 AND NCOVER = 0 AND NPRODUCT = :producto AND NMODULEC = :modulo AND NDEFTYPE = :condicion";
     private const string Evento = "CARGA_CONDICIONES_PARTICULARES";
 
-    public async Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, CancellationToken ct)
+    // El avance es transitorio. Solo el estado confirmado en Oracle acredita la publicación.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, int> Avance = new();
+    public int? PasosCompletados(Guid id) => Avance.TryGetValue(id, out var pasos) ? pasos : null;
+
+    public async Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, DateTime fecha, CancellationToken ct)
     {
         using var connection = await AbrirAsync(ct);
-        return await RevisarAsync(connection, null, filas, ct);
+        return await RevisarAsync(connection, null, filas, fecha.Date, ct);
     }
 
     private static async Task<bool> ExisteComprobanteAsync(OracleConnection connection, OracleTransaction tx,
@@ -40,9 +44,12 @@ public sealed partial class OracleCargaCondicionesStore(AppDbContext db, ISeguri
         if (await ExisteComprobanteAsync(connection, tx, id, ct))
             return;
 
-        var actual = await RevisarAsync(connection, tx, revision.Cambios.Select(c => c.Entrada).ToArray(), ct);
+        var pasos = 0;
+        Avance[id] = pasos;
+        void Avanzar() => Avance[id] = ++pasos;
+        var actual = await RevisarAsync(connection, tx, revision.Cambios.Select(c => c.Entrada).ToArray(), revision.Efecto, ct, Avanzar);
         if (actual.Efecto != revision.Efecto || actual.HayConflictos || !actual.Cambios.SequenceEqual(revision.Cambios))
-            throw new CargaCondicionesRechazadaException("La fecha de Oracle o las condiciones cambiaron desde la revisión. Vuelva a cargar el archivo para revisar el estado actual.");
+            throw new CargaCondicionesRechazadaException("Las condiciones cambiaron desde la revisión. Vuelva a cargar el archivo para revisar el estado actual.");
 
         foreach (var cambio in actual.Cambios)
         {
@@ -52,12 +59,15 @@ public sealed partial class OracleCargaCondicionesStore(AppDbContext db, ISeguri
                     WHERE {Clave} AND DEFFECDATE = :anterior
                     """, cambio.Entrada, ct, Fecha("efecto", actual.Efecto), Fecha("anterior", cambio.Cerrar.Efecto));
             if (cambio.Accion == "Sin cambio")
+            {
+                Avanzar();
                 continue;
+            }
             var sql = cambio.DelDia is not null
                 ? $"""
                     UPDATE {Tabla} SET SVALUE = :valor, NTYPEATTRIBUT = 2, DNULLDATE = NULL,
                         DCOMPDATE = SYSDATE, NUSERCODE = 1, SREQUIRE = '1', SDISABLE = '2'
-                    WHERE {Clave} AND DEFFECDATE = :efecto
+                    WHERE {Clave} AND TRUNC(DEFFECDATE) = :efecto
                     """
                 : $"""
                     INSERT INTO {Tabla} (NBRANCH, NPRODUCT, NMODULEC, NCOVER, NDEFTYPE, SVALUE,
@@ -66,9 +76,10 @@ public sealed partial class OracleCargaCondicionesStore(AppDbContext db, ISeguri
                     """;
             await EscribirUnaAsync(connection, tx, sql, cambio.Entrada, ct,
                 Fecha("efecto", actual.Efecto), ("valor", OracleDbType.Varchar2, cambio.Entrada.Valor));
+            Avanzar();
         }
 
-        var conciliacion = await RevisarAsync(connection, tx, revision.Cambios.Select(c => c.Entrada).ToArray(), ct);
+        var conciliacion = await RevisarAsync(connection, tx, revision.Cambios.Select(c => c.Entrada).ToArray(), revision.Efecto, ct, Avanzar);
         if (conciliacion.Efecto != actual.Efecto || conciliacion.Cambios.Any(c => c.Accion != "Sin cambio" || c.Cerrar is not null))
             throw new CargaCondicionesRechazadaException("Oracle no confirmó el estado final de las condiciones. Se revirtió el lote.");
 
@@ -81,10 +92,8 @@ public sealed partial class OracleCargaCondicionesStore(AppDbContext db, ISeguri
     }
 
     private static async Task<RevisionCondiciones> RevisarAsync(OracleConnection connection, OracleTransaction? tx,
-        IReadOnlyList<FilaCondicion> filas, CancellationToken ct)
+        IReadOnlyList<FilaCondicion> filas, DateTime efecto, CancellationToken ct, Action? avanzar = null)
     {
-        using var fecha = Comando(connection, tx, "SELECT TRUNC(SYSDATE) FROM DUAL");
-        var efecto = (DateTime)(await fecha.ExecuteScalarAsync(ct))!;
         using var definicion = Comando(connection, tx, """
             SELECT CHAR_USED, CHAR_LENGTH, DATA_LENGTH FROM ALL_TAB_COLUMNS
             WHERE OWNER = 'INSUDB' AND TABLE_NAME = 'SPECIFIC_FIELD_PROD' AND COLUMN_NAME = 'SVALUE'
@@ -115,6 +124,7 @@ public sealed partial class OracleCargaCondicionesStore(AppDbContext db, ISeguri
             if (excede)
             {
                 cambios.Add(new(fila, null, null, null, "Conflicto", "El valor excede el tamaño admitido por SVALUE en Oracle."));
+                avanzar?.Invoke();
                 continue;
             }
 
@@ -122,7 +132,7 @@ public sealed partial class OracleCargaCondicionesStore(AppDbContext db, ISeguri
             using var consulta = Comando(connection, tx, $"""
                 SELECT DEFFECDATE, DNULLDATE, SVALUE, NTYPEATTRIBUT, SREQUIRE, SDISABLE, NUSERCODE, DCOMPDATE
                 FROM {Tabla}
-                WHERE {Clave} AND (DEFFECDATE >= :efecto OR DNULLDATE IS NULL OR DNULLDATE > :efecto)
+                WHERE {Clave} AND (TRUNC(DEFFECDATE) >= :efecto OR DNULLDATE IS NULL OR TRUNC(DNULLDATE) > :efecto)
                 ORDER BY DEFFECDATE
                 """, [.. ParametrosClave(fila), Fecha("efecto", efecto)]);
             using var reader = await consulta.ExecuteReaderAsync(ct);
@@ -132,6 +142,7 @@ public sealed partial class OracleCargaCondicionesStore(AppDbContext db, ISeguri
                     reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5),
                     reader.IsDBNull(6) ? null : reader.GetInt32(6), reader.IsDBNull(7) ? null : reader.GetDateTime(7)));
             cambios.Add(VigenciasCondiciones.Revisar(fila, efecto, vigencias));
+            avanzar?.Invoke();
         }
         return new(efecto, cambios.ToArray());
     }

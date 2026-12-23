@@ -14,12 +14,13 @@ public static class VigenciasCondiciones
 {
     public static CambioCondicion Revisar(FilaCondicion fila, DateTime fecha, IReadOnlyList<VigenciaCondicion> vigencias)
     {
-        var futuras = vigencias.Any(v => v.Efecto > fecha);
-        var delDia = vigencias.Where(v => v.Efecto == fecha).ToArray();
-        var anteriores = vigencias.Where(v => v.Efecto < fecha && (v.Cierre is null || v.Cierre > fecha)).ToArray();
-        var vigenteHoy = delDia.FirstOrDefault(v => v.Cierre is null || v.Cierre > fecha);
+        fecha = fecha.Date;
+        var futura = vigencias.Where(v => v.Efecto.Date > fecha).Min(v => (DateTime?)v.Efecto);
+        var delDia = vigencias.Where(v => v.Efecto.Date == fecha).ToArray();
+        var anteriores = vigencias.Where(v => v.Efecto.Date < fecha && (v.Cierre is null || v.Cierre?.Date > fecha)).ToArray();
+        var vigenteHoy = delDia.FirstOrDefault(v => v.Cierre is null || v.Cierre?.Date > fecha);
         var vigente = vigenteHoy ?? anteriores.FirstOrDefault();
-        var conflicto = futuras ? "Existe una vigencia futura o con hora en la fecha de efecto."
+        var conflicto = futura.HasValue ? $"Existe una vigencia posterior del {futura:dd/MM/yyyy}."
             : delDia.Length > 1 || anteriores.Length > 1 || (vigenteHoy is not null && anteriores.Length != 0) ? "Hay más de una vigencia aplicable."
             : null;
         if (conflicto is not null)
@@ -48,10 +49,12 @@ public sealed record ResumenLoteCondiciones(Guid Id, string Archivo, DateTime Ef
 
 public interface ICargaCondicionesStore
 {
-    Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, CancellationToken ct);
+    int? PasosCompletados(Guid id) => null;
+    Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, DateTime fecha, CancellationToken ct);
     Task CrearAsync(LoteCondiciones lote, CancellationToken ct);
     Task<IReadOnlyList<ResumenLoteCondiciones>> RecientesAsync(int usuario, CancellationToken ct);
     Task<LoteCondiciones?> LeerAsync(Guid id, int usuario, CancellationToken ct);
-    Task ConfirmarAsync(Guid id, int usuario, CancellationToken ct);
+    Task<bool> ActualizarRevisionAsync(Guid id, int usuario, DateTime anterior, RevisionCondiciones revision, CancellationToken ct);
+    Task ConfirmarAsync(Guid id, int usuario, DateTime efecto, CancellationToken ct);
     Task ProcesarPendientesAsync(CancellationToken ct);
 }

@@ -28,7 +28,31 @@ Verificar(Revisar(hoy with { Cierre = fecha }).Accion == "Actualizar", "reapertu
 Verificar(Revisar(anterior, hoy).Conflicto is not null, "vigencias traslapadas");
 Verificar(Revisar(hoy with { Efecto = fecha.AddDays(1) }).Conflicto is not null, "vigencia futura");
 
-if (args.Length > 0)
+var conHora = hoy with { Efecto = fecha.AddHours(15) };
+Verificar(Revisar(conHora).Accion == "Sin cambio", "misma fecha con hora");
+Verificar(Revisar(conHora with { Valor = "1" }).Accion == "Actualizar", "actualiza sin duplicar por hora");
+Verificar(Revisar(hoy, conHora).Conflicto is not null, "dos registros del mismo día");
+Verificar(Revisar(anterior with { Cierre = fecha.AddHours(9) }, conHora).Accion == "Sin cambio", "cierre por día");
+
+if (args is ["--producto-1", var archivo])
+{
+    var reales = lector.Leer(File.ReadAllBytes(archivo), archivo);
+    var esperadas = (from condicion in new[] { 301, 302, 306, 303, 304, 305 }
+                     from modulo in new[] { 10, 20, 30, 40, 60, 70, 80 }
+                     let especial = modulo is 60 or 70
+                     let valor = condicion switch
+                     {
+                         301 when especial => "1",
+                         301 or 304 or 305 => "2",
+                         302 when especial => "70",
+                         _ => "0"
+                     }
+                     select (1, modulo, condicion, valor)).ToArray();
+    Verificar(reales.Select(f => (f.Producto, f.Modulo, f.Condicion, f.Valor)).SequenceEqual(esperadas),
+        "las 42 combinaciones y valores del producto 1");
+    Console.WriteLine("Producto 1 verificado, 42 filas.");
+}
+else if (args.Length > 0)
 {
     var reales = lector.Leer(File.ReadAllBytes(args[0]), args[0]);
     Verificar(reales.Length == 138 && reales.All(f => f.Producto != 610), "se usan solo las 138 filas de BASE");
@@ -83,9 +107,10 @@ sealed class DestinoMigracion : ICargaCondicionesStore
         return Task.CompletedTask;
     }
 
-    public Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, CancellationToken ct) => throw new NotSupportedException();
+    public Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, DateTime fecha, CancellationToken ct) => throw new NotSupportedException();
     public Task<IReadOnlyList<ResumenLoteCondiciones>> RecientesAsync(int usuario, CancellationToken ct) => throw new NotSupportedException();
     public Task<LoteCondiciones?> LeerAsync(Guid id, int usuario, CancellationToken ct) => throw new NotSupportedException();
-    public Task ConfirmarAsync(Guid id, int usuario, CancellationToken ct) => throw new NotSupportedException();
+    public Task<bool> ActualizarRevisionAsync(Guid id, int usuario, DateTime anterior, RevisionCondiciones revision, CancellationToken ct) => throw new NotSupportedException();
+    public Task ConfirmarAsync(Guid id, int usuario, DateTime efecto, CancellationToken ct) => throw new NotSupportedException();
     public Task ProcesarPendientesAsync(CancellationToken ct) => throw new NotSupportedException();
 }

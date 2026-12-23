@@ -55,9 +55,9 @@ public sealed class CondicionesExcelReader
                 if (valores.All(string.IsNullOrWhiteSpace))
                     continue;
                 var producto = Codigo(valores[0], "Producto");
-                var modulo = Codigo(valores[2], "Módulo");
-                var condicion = Codigo(valores[6], "Condición particular");
-                var original = valores[11];
+                var modulo = Codigo(valores[1], "Módulo");
+                var condicion = Codigo(valores[2], "Condición particular");
+                var original = valores[3];
                 if (string.IsNullOrWhiteSpace(original) || original.Contains('\0'))
                     throw new ArgumentException("Ingrese un valor a configurar.");
                 if (claves.TryGetValue((producto, modulo, condicion), out var anterior))

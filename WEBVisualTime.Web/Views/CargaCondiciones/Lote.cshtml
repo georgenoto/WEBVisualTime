@@ -5,6 +5,8 @@
     ViewData["Title"] = "Detalle de la carga";
     var enCurso = Model.Estado is EstadoCargaCondiciones.EnCola or EstadoCargaCondiciones.Publicando;
     var publicado = Model.Estado == EstadoCargaCondiciones.Publicada;
+    var editable = Model.Estado == EstadoCargaCondiciones.Revisada && ViewData["PuedePreparar"] is true;
+    var fecha = Model.Revision.Efecto.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     var cambios = Model.Revision.Cambios;
     var usuarios = (UsuariosAuditoria)ViewData["UsuariosAuditoria"]!;
 }
@@ -13,11 +15,29 @@
 <h1 class="h3 mb-2">Detalle de la carga</h1>
 <p class="mb-1"><strong>@Model.Archivo</strong></p>
 <p class="text-muted small">Lote @Model.Id</p>
+@if (TempData["ErrorFecha"] is string error)
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
 <dl class="row">
     <dt class="col-sm-3">Estado</dt>
     <dd class="col-sm-9">@(Model.Estado == EstadoCargaCondiciones.EnCola ? "En cola" : Model.Estado.ToString())</dd>
-    <dt class="col-sm-3">Fecha de efecto en Oracle</dt>
-    <dd class="col-sm-9">@Model.Revision.Efecto.ToString("dd/MM/yyyy")</dd>
+    <dt class="col-sm-3">Fecha efecto</dt>
+    <dd class="col-sm-9">
+        @if (editable)
+        {
+            <form id="revisar-fecha" asp-action="RevisarFecha" asp-route-id="@Model.Id" method="post" class="d-flex flex-wrap gap-2">
+                <input type="date" id="fechaEfecto" name="fechaEfecto" aria-label="Fecha efecto" required
+                       value="@fecha" class="form-control" style="max-width: 14rem" />
+                <button type="submit" class="btn btn-outline-primary">Actualizar revisión</button>
+            </form>
+            <small class="text-muted">Si cambia la fecha, actualice la revisión antes de confirmar.</small>
+        }
+        else
+        {
+            @Model.Revision.Efecto.ToString("dd/MM/yyyy")
+        }
+    </dd>
     <dt class="col-sm-3">Filas</dt>
     <dd class="col-sm-9">@cambios.Length</dd>
     <dt class="col-sm-3">Preparó</dt>
@@ -28,20 +48,24 @@
 
 @if (Model.Revision.HayConflictos)
 {
-    <div class="alert alert-warning" role="alert">Resuelva los conflictos y vuelva a cargar el archivo para obtener una nueva revisión.</div>
+    <div class="alert alert-warning" role="alert">Revise los conflictos indicados en la tabla. Puede actualizar la fecha de efecto y volver a revisar el lote.</div>
 }
 @if (Model.Mensaje is not null)
 {
     <div class="alert @(enCurso ? "alert-info" : "alert-danger")" role="status">@Model.Mensaje</div>
 }
-@if (enCurso)
-{
-    <p role="status">La página se actualizará mientras se procesa el lote.</p>
-}
+<div id="avance-condiciones" class="mb-3" hidden="@(!enCurso && !publicado)"
+     data-url="@Url.Action("Estado", new { id = Model.Id })" data-filas="@cambios.Length" data-estado="@Model.Estado">
+    <div role="status">@(publicado ? "Publicación completada · 100 %" : "En cola")</div>
+    <progress class="w-100" style="accent-color: #198754" max="100" value="@(publicado ? 100 : 0)"
+              aria-label="Avance de publicación"></progress>
+    <small class="text-muted"></small>
+</div>
 <div class="d-flex flex-wrap gap-2 mb-3">
     @if (Model.Estado == EstadoCargaCondiciones.Revisada && !Model.Revision.HayConflictos && ViewData["PuedeEjecutar"] is true)
     {
-        <form asp-action="Confirmar" asp-route-id="@Model.Id" method="post">
+        <form id="confirmar-condiciones" asp-action="Confirmar" asp-route-id="@Model.Id" method="post">
+            <input type="hidden" name="fechaEfecto" value="@fecha" />
             <button class="btn btn-primary" type="submit">Confirmar publicación</button>
         </form>
     }
@@ -62,7 +86,13 @@
         <tbody>
             @foreach (var cambio in cambios)
             {
-                var accion = publicado ? cambio.Accion switch { "Insertar" => "Insertada", "Actualizar" => "Actualizada", _ => cambio.Accion } : cambio.Accion;
+                var accion = cambio.Accion switch
+                {
+                    "Sin cambio" when !publicado => "Sin Cambio / Mismo Valor",
+                    "Insertar" when publicado => "Insertada",
+                    "Actualizar" when publicado => "Actualizada",
+                    _ => cambio.Accion
+                };
                 <tr>
                     <td>@cambio.Entrada.Fila</td><td>@cambio.Entrada.Producto</td>
                     <td>@cambio.Entrada.Modulo</td><td>@cambio.Entrada.Condicion</td>
@@ -78,8 +108,5 @@
 </div>
 
 @section Scripts {
-    @if (enCurso)
-    {
-        <script>window.setTimeout(() => window.location.reload(), 5000);</script>
-    }
+    <script src="~/js/condiciones-progreso.js" asp-append-version="true"></script>
 }

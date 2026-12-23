@@ -60,13 +60,27 @@ public sealed partial class OracleCargaCondicionesStore
         return await reader.ReadAsync(ct) ? LeerLote(reader) : null;
     }
 
-    public async Task ConfirmarAsync(Guid id, int usuario, CancellationToken ct)
+    public async Task<bool> ActualizarRevisionAsync(Guid id, int usuario, DateTime anterior, RevisionCondiciones revision, CancellationToken ct)
+    {
+        using var connection = await AbrirAsync(ct);
+        using var cmd = Comando(connection, null, $"""
+            UPDATE {Lotes}
+            SET EFECTO = :efecto, REVISION_JSON = :revision, HAY_CONFLICTOS = :conflictos,
+                ACTUALIZADO = SYS_EXTRACT_UTC(SYSTIMESTAMP)
+            WHERE ID = :id AND AUTOR = :usuario AND ESTADO = 'Revisada' AND EFECTO = :anterior
+            """, Id(id), ("usuario", OracleDbType.Int32, usuario), Fecha("anterior", anterior),
+            Fecha("efecto", revision.Efecto), ("revision", OracleDbType.Clob, JsonSerializer.Serialize(revision)),
+            ("conflictos", OracleDbType.Int32, revision.HayConflictos ? 1 : 0));
+        return await cmd.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    public async Task ConfirmarAsync(Guid id, int usuario, DateTime efecto, CancellationToken ct)
     {
         using var connection = await AbrirAsync(ct);
         using var cmd = Comando(connection, null, $"""
             UPDATE {Lotes} SET ESTADO = 'EnCola', CONFIRMADO_POR = :usuario, ACTUALIZADO = SYS_EXTRACT_UTC(SYSTIMESTAMP)
-            WHERE ID = :id AND AUTOR = :usuario AND ESTADO = 'Revisada' AND HAY_CONFLICTOS = 0
-            """, Id(id), ("usuario", OracleDbType.Int32, usuario));
+            WHERE ID = :id AND AUTOR = :usuario AND ESTADO = 'Revisada' AND HAY_CONFLICTOS = 0 AND EFECTO = :efecto
+            """, Id(id), ("usuario", OracleDbType.Int32, usuario), Fecha("efecto", efecto));
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -108,6 +122,13 @@ public sealed partial class OracleCargaCondicionesStore
             lote = LeerLote(reader);
         }
 
+        try { await PublicarLoteAsync(connection, tx, lote, ct); }
+        finally { Avance.TryRemove(id, out _); }
+    }
+
+    private async Task PublicarLoteAsync(OracleConnection connection, OracleTransaction tx, LoteCondiciones lote, CancellationToken ct)
+    {
+        var id = lote.Id;
         var estado = EstadoCargaCondiciones.Publicada;
         string? mensaje = null;
         if (!await ExisteComprobanteAsync(connection, tx, id, ct))

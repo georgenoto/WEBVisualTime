@@ -40,6 +40,7 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
             TempData["ErrorCargaCondiciones"] = "Seleccione un archivo .xlsx de hasta 10 MB.";
             return RedirectToAction(nameof(Index));
         }
+        var efecto = new DateTime(2024, 1, 1);
         using var buffer = new MemoryStream((int)archivo.Length);
         await archivo.CopyToAsync(buffer, ct);
         var bytes = buffer.ToArray();
@@ -52,7 +53,7 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
             return RedirectToAction(nameof(Index));
         }
         RevisionCondiciones revision;
-        try { revision = await store.RevisarAsync(filas, ct); }
+        try { revision = await store.RevisarAsync(filas, efecto, ct); }
         catch (CargaCondicionesRechazadaException ex)
         {
             TempData["ErrorCargaCondiciones"] = ex.Message;
@@ -71,6 +72,7 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
         var lote = await LotePropioAsync(id, ct);
         if (lote is null)
             return NotFound();
+        ViewData["PuedePreparar"] = await PermiteAsync(SeguridadMvc.Preparar, ct);
         ViewData["PuedeEjecutar"] = await PermiteAsync(SeguridadMvc.Ejecutar, ct);
         ViewData["PuedeDescargar"] = await PermiteAsync(SeguridadMvc.Reporte, ct);
         ViewData["UsuariosAuditoria"] = await usuarios.ResolverAsync([lote.Autor, lote.ConfirmadoPor], ct);
@@ -78,13 +80,55 @@ public sealed class CargaCondicionesController(CondicionesExcelReader lector,
     }
 
     [HttpPost]
-    [SeguridadPermiso(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ejecutar)]
-    public async Task<IActionResult> Confirmar(Guid id, CancellationToken ct)
+    [SeguridadPermiso(SeguridadMvc.CargaCondiciones, SeguridadMvc.Preparar)]
+    public async Task<IActionResult> RevisarFecha(Guid id, [FromForm] DateOnly? fechaEfecto, CancellationToken ct)
     {
         if (await LotePropioAsync(id, ct) is not { } lote)
             return NotFound();
+        if (lote.Estado != EstadoCargaCondiciones.Revisada || fechaEfecto is null)
+            TempData["ErrorFecha"] = "Verifique la fecha de efecto y el estado del lote.";
+        else
+        {
+            try
+            {
+                var filas = lote.Revision.Cambios.Select(c => c.Entrada).ToArray();
+                var revision = await store.RevisarAsync(filas, fechaEfecto.Value.ToDateTime(TimeOnly.MinValue), ct);
+                await RegistrarUsoAsync("PREPARAR", ct);
+                if (!await store.ActualizarRevisionAsync(id, lote.Autor, lote.Revision.Efecto, revision, ct))
+                    TempData["ErrorFecha"] = "El lote cambió durante la revisión. Verifique el detalle actualizado.";
+            }
+            catch (CargaCondicionesRechazadaException ex)
+            {
+                TempData["ErrorFecha"] = ex.Message;
+            }
+        }
+        return RedirectToAction(nameof(Lote), new { id });
+    }
+
+    [HttpGet]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Estado(Guid id, CancellationToken ct)
+    {
+        var lote = await LotePropioAsync(id, ct);
+        if (lote is null)
+            return NotFound();
+        return Json(new { estado = lote.Estado.ToString(), pasos = store.PasosCompletados(id) });
+    }
+
+    [HttpPost]
+    [SeguridadPermiso(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ejecutar)]
+    public async Task<IActionResult> Confirmar(Guid id, [FromForm] DateOnly? fechaEfecto, CancellationToken ct)
+    {
+        if (await LotePropioAsync(id, ct) is not { } lote)
+            return NotFound();
+        if (fechaEfecto != DateOnly.FromDateTime(lote.Revision.Efecto) || lote.Revision.HayConflictos ||
+            lote.Estado != EstadoCargaCondiciones.Revisada)
+        {
+            TempData["ErrorFecha"] = "Revise la fecha de efecto y los conflictos antes de confirmar.";
+            return RedirectToAction(nameof(Lote), new { id });
+        }
         await RegistrarUsoAsync("CONFIRMAR", ct);
-        await store.ConfirmarAsync(id, lote.Autor, ct);
+        await store.ConfirmarAsync(id, lote.Autor, lote.Revision.Efecto, ct);
         return RedirectToAction(nameof(Lote), new { id });
     }
 

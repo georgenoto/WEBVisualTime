@@ -109,7 +109,7 @@ Check((await http.PostAsync("/CargaCondiciones/Preparar", new FormUrlEncodedCont
     "VER alone does not authorize a direct upload");
 store.Permisos.Add(prepararCondiciones);
 var condiciones = await http.GetStringAsync("/CargaCondiciones");
-Check(condiciones.Contains("Revisar archivo"), "Security grants the upload form without additional configuration");
+Check(!condiciones.Contains("name=\"fechaEfecto\"") && condiciones.Contains("Revisar archivo"), "Security grants the upload form without additional configuration");
 var tokenCondiciones = WebUtility.HtmlDecode(Regex.Match(condiciones,
     "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value);
 Check(!string.IsNullOrWhiteSpace(tokenCondiciones), "conditions form generated antiforgery token");
@@ -139,7 +139,7 @@ finally
     Environment.SetEnvironmentVariable("ASPNETCORE_TEMP", directorioTemporal);
 }
 var lote = lotes.Lote ?? throw new InvalidOperationException("No se guardó la revisión");
-Check(lote.Autor == 101 && lote.Huella.Length == 64 && lote.Revision.Cambios.Single().Entrada.Valor == "1",
+Check(lote.Revision.Efecto == new DateTime(2024, 1, 1) && lote.Autor == 101 && lote.Huella.Length == 64 && lote.Revision.Cambios.Single().Entrada.Valor == "1",
     "the repository receives the author, digest and review");
 var verDetalle = $"/CargaCondiciones/Lote/{lote.Id}";
 var descargar = $"/CargaCondiciones/Reporte/{lote.Id}";
@@ -148,10 +148,25 @@ var informeCondiciones = new PermisoSeguridad(SeguridadMvc.CargaCondiciones, Seg
 var ejecutarCondiciones = new PermisoSeguridad(SeguridadMvc.CargaCondiciones, SeguridadMvc.Ejecutar);
 store.Permisos.Add(informeCondiciones);
 store.Permisos.Add(ejecutarCondiciones);
-using (var respuesta = await http.PostAsync(confirmar, new FormUrlEncodedContent(
-    new Dictionary<string, string> { ["__RequestVerificationToken"] = tokenCondiciones })))
+var detalleInicial = await http.GetStringAsync(verDetalle);
+Check(detalleInicial.Contains("id=\"fechaEfecto\"") && detalleInicial.Contains("value=\"2024-01-01\""), "default date in detail");
+FormUrlEncodedContent FormFecha(string fecha) => new(new Dictionary<string, string>
+    { ["__RequestVerificationToken"] = tokenCondiciones, ["fechaEfecto"] = fecha });
+var revisarFecha = $"/CargaCondiciones/RevisarFecha/{lote.Id}";
+await http.PostAsync(revisarFecha, FormFecha("2024-02-29"));
+Check(lotes.Lote?.Id == lote.Id && lotes.Lote.Revision.Efecto == new DateTime(2024, 2, 29) &&
+    lotes.Lote.Revision.Cambios.Single().Entrada == lote.Revision.Cambios.Single().Entrada, "same batch and rows after date change");
+await http.PostAsync(confirmar, FormFecha("2024-01-01"));
+Check(lotes.Lote?.Estado == EstadoCargaCondiciones.Revisada, "stale date cannot publish");
+using (var respuesta = await http.PostAsync(confirmar, FormFecha("2024-02-29")))
     Check(respuesta.StatusCode == HttpStatusCode.Redirect && lotes.Lote?.Estado == EstadoCargaCondiciones.EnCola,
         "the owner can confirm the reviewed batch");
+var avance = $"/CargaCondiciones/Estado/{lote.Id}";
+using (var progreso = JsonDocument.Parse(await http.GetStringAsync(avance)))
+    Check(progreso.RootElement.GetProperty("estado").GetString() == "EnCola", "queued progress");
+var detalleCarga = await http.GetStringAsync(verDetalle);
+Check(detalleCarga.Contains("avance-condiciones") && detalleCarga.Contains("condiciones-progreso.js") &&
+    detalleCarga.Contains("29/02/2024"), "progress and selected effective date");
 using (var informe = JsonDocument.Parse(await http.GetStringAsync(descargar)))
     Check(informe.RootElement.GetProperty("Id").GetGuid() == lote.Id &&
         informe.RootElement.GetProperty("ConfirmadoPorNombre").GetString() == "Ana de Prueba",
@@ -159,7 +174,8 @@ using (var informe = JsonDocument.Parse(await http.GetStringAsync(descargar)))
 Check((await http.GetStringAsync(verDetalle)).Contains("Ana de Prueba"), "the conditions detail displays the account name");
 http.DefaultRequestHeaders.Remove("X-Test-Usuario");
 http.DefaultRequestHeaders.Add("X-Test-Usuario", "102");
-Check((await http.GetAsync(verDetalle)).StatusCode == HttpStatusCode.NotFound &&
+Check((await http.GetAsync(avance)).StatusCode == HttpStatusCode.NotFound &&
+    (await http.GetAsync(verDetalle)).StatusCode == HttpStatusCode.NotFound &&
     (await http.GetAsync(descargar)).StatusCode == HttpStatusCode.NotFound, "other accounts cannot read the batch or its report");
 http.DefaultRequestHeaders.Remove("X-Test-Usuario");
 http.DefaultRequestHeaders.Add("X-Test-Usuario", "101");
@@ -179,7 +195,7 @@ Check((await http.GetAsync("/Seguridad?seccion=auditoria&usoModulos=true")).Stat
     "usage audit also requires administration permission");
 Check(store.Usos.All(uso => uso.Actor == 101 && uso.Objeto == SeguridadMvc.CargaCondiciones) &&
     store.Usos.Any(uso => uso.Clave == "ABRIR") && store.Usos.Count(uso => uso.Clave == "CONFIRMAR") == 1 &&
-    store.Usos.Count(uso => uso.Clave == "PREPARAR") == 1, "conditions audit logs authorized usage and excludes other accounts and requests");
+    store.Usos.Count(uso => uso.Clave == "PREPARAR") == 2, "conditions audit logs authorized usage and excludes other accounts and requests");
 
 store.Permisos.Add(new("SEGURIDAD", "ADMINISTRAR"));
 store.Permisos.Add(new("VER_PRIMAS", "VER"));
@@ -332,9 +348,8 @@ sealed class LotesCondicionesDePrueba : ICargaCondicionesStore
 {
     public LoteCondiciones? Lote { get; private set; }
 
-    public Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, CancellationToken ct)
+    public Task<RevisionCondiciones> RevisarAsync(IReadOnlyList<FilaCondicion> filas, DateTime fecha, CancellationToken ct)
     {
-        var fecha = new DateTime(2026, 12, 4);
         return Task.FromResult(new RevisionCondiciones(fecha,
             filas.Select(fila => VigenciasCondiciones.Revisar(fila, fecha, [])).ToArray()));
     }
@@ -353,9 +368,18 @@ sealed class LotesCondicionesDePrueba : ICargaCondicionesStore
     public Task<LoteCondiciones?> LeerAsync(Guid id, int usuario, CancellationToken ct) =>
         Task.FromResult(Lote is { } lote && lote.Id == id && lote.Autor == usuario ? lote : null);
 
-    public Task ConfirmarAsync(Guid id, int usuario, CancellationToken ct)
+    public Task<bool> ActualizarRevisionAsync(Guid id, int usuario, DateTime anterior, RevisionCondiciones revision, CancellationToken ct)
     {
-        if (Lote is { } lote && lote.Id == id && lote.Autor == usuario && lote.Estado == EstadoCargaCondiciones.Revisada)
+        if (Lote is not { } lote || lote.Id != id || lote.Autor != usuario ||
+            lote.Estado != EstadoCargaCondiciones.Revisada || lote.Revision.Efecto != anterior)
+            return Task.FromResult(false);
+        Lote = lote with { Revision = revision };
+        return Task.FromResult(true);
+    }
+
+    public Task ConfirmarAsync(Guid id, int usuario, DateTime efecto, CancellationToken ct)
+    {
+        if (Lote is { } lote && lote.Id == id && lote.Autor == usuario && lote.Revision.Efecto == efecto && lote.Estado == EstadoCargaCondiciones.Revisada)
             Lote = lote with { Estado = EstadoCargaCondiciones.EnCola, ConfirmadoPor = usuario };
         return Task.CompletedTask;
     }

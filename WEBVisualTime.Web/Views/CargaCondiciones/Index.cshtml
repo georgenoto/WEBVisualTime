@@ -2,12 +2,12 @@
 @using WEBVisualTime.Web.Infrastructure
 @model IReadOnlyList<ResumenLoteCondiciones>
 @{
-    ViewData["Title"] = "Carga Condiciones Particulares";
+    ViewData["Title"] = "Carga de Dudcibles";
     var errorCarga = TempData["ErrorCargaCondiciones"] as string;
     var usuarios = (UsuariosAuditoria)ViewData["UsuariosAuditoria"]!;
 }
 
-<h1 class="h3 mb-3">Carga Condiciones Particulares</h1>
+<h1 class="h3 mb-3">Carga de Deducibles</h1>
 
 @if (errorCarga is not null)
 {
@@ -16,7 +16,7 @@
 @if (ViewData["PuedePreparar"] is true)
 {
     <form asp-action="Preparar" method="post" enctype="multipart/form-data" class="card card-body mb-4">
-        <label for="archivo" class="form-label fw-semibold">Excel de condiciones particulares</label>
+        <label for="archivo" class="form-label fw-semibold">Excel de Deducibles</label>
         <div class="file-upload-group">
             <input type="file" id="archivo" name="archivo" accept=".xlsx" class="form-control" required aria-describedby="ayuda-archivo" />
             <button type="submit" class="btn btn-primary">Revisar archivo</button>
